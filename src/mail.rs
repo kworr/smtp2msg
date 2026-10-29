@@ -165,25 +165,33 @@ impl MailServer {
 			};
 
 			// preparing message header
-			let mut reply: Vec<String> = vec!["<blockquote expandable>".into()];
+			let mut reply = String::with_capacity(256);
+			reply.push_str("<blockquote expandable>\n");
 			if self.fields.contains("subject") {
 				if let Some(subject) = mail.subject() {
-					reply.push(format!("<u><i>Subject:</i></u> <code>{}</code>", validate(subject).stack()?));
+					reply.push_str("<u><i>Subject:</i></u> <code>");
+					reply.push_str(&validate(subject).stack()?);
+					reply.push_str("</code>\n");
 				} else if let Some(thread) = mail.thread_name() {
-					reply.push(format!("<u><i>Thread:</i></u> <code>{}</code>", validate(thread).stack()?));
+					reply.push_str("<u><i>Thread:</i></u> <code>");
+					reply.push_str(&validate(thread).stack()?);
+					reply.push_str("</code>\n");
 				}
 			}
 			// do we need to replace spaces here?
 			if self.fields.contains("from") {
-				reply.push(format!("<u><i>From:</i></u> <code>{}</code>", validate(&headers.from).stack()?));
+				reply.push_str("<u><i>From:</i></u> <code>");
+				reply.push_str(&validate(&headers.from).stack()?);
+				reply.push_str("</code>\n");
 			}
 			if self.fields.contains("date")
 				&& let Some(date) = mail.date()
 			{
-				reply.push(format!("<u><i>Date:</i></u> <code>{date}</code>"));
+				reply.push_str("<u><i>Date:</i></u> <code>");
+				reply.push_str(&format!("{date}"));
+				reply.push_str("</code>\n");
 			}
-			reply.push("</blockquote><pre>".into());
-			let reply = reply.join("\n");
+			reply.push_str("</blockquote><pre>");
 
 			let text_parts = mail.text_body().len();
 			let html_parts = mail.html_body().len();
