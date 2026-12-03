@@ -61,8 +61,12 @@ impl Process {
 	fn connect (&mut self, address: SocketAddr) -> TcpStream {
 		let deadline = Instant::now() + DEADLINE;
 		loop {
-			assert!(self.0.as_mut().unwrap().try_wait().unwrap().is_none(),
-				"SMTP server exited before accepting connections");
+			if let Ok(Some(status)) = self.0.as_mut().unwrap().try_wait() {
+				let mut stderr = String::new();
+				let _ = self.0.as_mut().unwrap().stderr.as_mut()
+					.map(|pipe| std::io::Read::read_to_string(pipe, &mut stderr));
+				panic!("SMTP server exited before accepting connections: {status}\n{stderr}");
+			}
 			if let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
 				stream.set_read_timeout(Some(DEADLINE)).unwrap();
 				stream.set_write_timeout(Some(DEADLINE)).unwrap();
@@ -154,9 +158,10 @@ fn secure_malformed_config_reports_parse_context () {
 #[test]
 fn required_settings_remain_required_after_applying_defaults () {
 	for (config, expected) in [
-		("default = 0\n[recipients]\n", "api_key"),
-		("api_key = 'test-api-key'\n[recipients]\n", "default"),
-		("api_key = 'test-api-key'\ndefault = 0\n", "recipients"),
+		("[default]\nbackends = ['telegram']\ndomains = ['example.com']\n[access]\nroot = 'root@example.com'\n", "api_key"),
+		("api_key = 'test-api-key'\n[default]\nbackends = ['telegram']\ndomains = ['example.com']\n[access]\nroot = 'root@example.com'\n", "backend \"telegram\" is listed"),
+		("api_key = 'test-api-key'\n[default]\nbackends = []\ndomains = ['example.com']\n[access]\nroot = 'root@example.com'\n", "backends"),
+		("api_key = 'test-api-key'\n[default]\nbackends = ['telegram']\ndomains = ['example.com']\n", "access"),
 	] {
 		let dir = TestDir::new();
 		dir.config("smtp2tg.toml", config, 0o600);
@@ -178,16 +183,17 @@ fn smtp_reply (stream: &mut BufReader<TcpStream>) -> String {
 }
 #[test]
 fn entry_point_serves_smtp_with_defaults_and_configuration_overrides () {
-	for (overrides, hostname, allowed, denied) in [
-		("", "smtp.2.tg", "localhost", "outside.invalid"),
-		("hostname = 'custom.smtp'\ndomains = ['example.com']\nfields = []\n",
+	for (defaults, overrides, hostname, allowed, denied) in [
+		("", "", "smtp.2.tg", "localhost", "outside.invalid"),
+		("domains = ['example.com']\n", "hostname = 'custom.smtp'\nfields = []\n",
 			"custom.smtp", "example.com", "localhost"),
 	] {
+		let route = format!("root = 'user@{allowed}'\n[telegram.access]\nuser = '2'\n");
 		let dir = TestDir::new();
 		let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
 		let address = reservation.local_addr().unwrap();
 		dir.config("smtp2tg.toml", &format!(
-			"api_key = 'test-api-key'\ndefault = 0\nlisten_on = '{address}'\n{overrides}[recipients]\n"), 0o600);
+			"api_key = 'test-api-key'\nlisten_on = '{address}'\n{defaults}{overrides}[default]\nbackends = ['telegram']\n[access]\n{route}"), 0o600);
 		drop(reservation);
 		let mut process = dir.spawn(&[]);
 		let mut stream = BufReader::new(process.connect(address));

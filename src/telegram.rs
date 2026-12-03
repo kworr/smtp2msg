@@ -5,10 +5,7 @@ use crate::utils::{
 	validate,
 };
 
-use std::{
-	collections::HashMap,
-	fmt::Debug,
-};
+use std::fmt::Debug;
 
 use stacked_errors::{
 	bail,
@@ -36,8 +33,6 @@ use tgbot::{
 #[derive(Debug)]
 pub struct TelegramTransport {
 	tg: Client,
-	recipients: HashMap<String, ChatPeerId>,
-	pub default: ChatPeerId,
 }
 
 impl TelegramTransport {
@@ -51,53 +46,42 @@ impl TelegramTransport {
 	/// # Errors
 	/// Returns an error if configuration values cannot be read or if Telegram
 	/// API client creation fails.
-	pub fn new (api_key: String, recipients: HashMap<String, i64>, settings: &config::Config) -> Result<TelegramTransport> {
-		let default = settings.get_int("default")
-			.context("[smtp2tg.toml] missing \"default\" recipient.\n")?;
+	pub fn new (api_key: String, settings: &config::Config) -> Result<TelegramTransport> {
 		let api_gateway = settings.get_string("api_gateway")
 			.context("[smtp2tg.toml] missing \"api_gateway\" destination.\n")?;
 
 		let tg = Client::new(api_key)
 			.context("Failed to create API.\n")?
 			.with_host(api_gateway);
-		let recipients = recipients.into_iter()
-			.map(|(a, b)| (a, ChatPeerId::from(b))).collect();
-		let default = ChatPeerId::from(default);
 
 		Ok(TelegramTransport {
 			tg,
-			recipients,
-			default,
 		})
 	}
 
-	/// Sends a debug message to the default chat.
+	/// Converts a resolved endpoint value (a chat id) to `ChatPeerId`.
+	///
+	/// # Errors
+	/// Returns an error when the value is not a signed 64-bit integer.
+	pub fn chat_id (&self, value: &str) -> Result<ChatPeerId> {
+		let id = value.parse::<i64>()
+			.with_context(|| format!("Telegram endpoint {value:?} is not a chat id."))?;
+		Ok(ChatPeerId::from(id))
+	}
+
+	/// Sends a diagnostic message to an explicit chat.
 	///
 	/// # Arguments
-	/// * `msg` - Message text to send.
+	/// * `to` - Target chat ID.
+	/// * `msg` - Diagnostic text to send.
 	///
 	/// # Returns
 	/// * `Result<Message>` - Telegram API response.
 	///
 	/// # Errors
 	/// Returns an error if `msg` contains a closing Telegram tag or sending fails.
-	pub async fn debug (&self, msg: &str) -> Result<Message> {
-		self.send(&self.default, &format!("<pre>{}</pre>", validate(msg).stack()?)).await
-	}
-
-	/// Retrieves a chat ID by name.
-	///
-	/// # Arguments
-	/// * `name` - Name or email to look up.
-	///
-	/// # Returns
-	/// * `Result<&ChatPeerId>` - Chat ID if found.
-	///
-	/// # Errors
-	/// Returns an error if `name` is not configured.
-	pub fn get (&self, name: &str) -> Result<&ChatPeerId> {
-		self.recipients.get(&name.to_lowercase())
-			.with_context(|| format!("Recipient {name:?} not found in configuration"))
+	pub async fn debug (&self, to: &ChatPeerId, msg: &str) -> Result<Message> {
+		self.send(to, &format!("<pre>{}</pre>", validate(msg).stack()?)).await
 	}
 
 	/// Sends a text message to a specified chat.

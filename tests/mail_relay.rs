@@ -3,7 +3,7 @@
 //! without changing production visibility or making HTTP requests.
 #[path = "../src/mail.rs"]
 mod mail;
-use smtp2tg::utils;
+use smtp2tg::{resolve, utils};
 use std::io::Cursor;
 use mailin_embedded::{Handler, response::{INTERNAL_ERROR, OK}};
 use stacked_errors::{Result, StackableErr};
@@ -15,7 +15,7 @@ enum Delivery {
 }
 mod telegram {
 	use super::{Delivery, utils::Attachment};
-	use std::{cell::RefCell, collections::HashMap};
+	use std::cell::RefCell;
 	use stacked_errors::{Result, StackableErr};
 	use tgbot::types::ChatPeerId;
 	thread_local! {
@@ -26,21 +26,15 @@ mod telegram {
 		DELIVERIES.with(|items| std::mem::take(&mut *items.borrow_mut()))
 	}
 	#[derive(Debug)]
-	pub struct TelegramTransport {
-		pub default: ChatPeerId,
-		recipients: HashMap<String, ChatPeerId>,
-	}
+	pub struct TelegramTransport;
 	impl TelegramTransport {
-		pub fn new (_api_key: String, recipients: HashMap<String, i64>, settings: &config::Config) -> Result<Self> {
-			Ok(Self {
-				default: settings.get_int("default").stack()?.into(),
-				recipients: recipients.into_iter().map(|(name, id)| (name, id.into())).collect(),
-			})
+		pub fn new (_api_key: String, _settings: &config::Config) -> Result<Self> {
+			Ok(Self)
 		}
-		pub fn get (&self, name: &str) -> Result<&ChatPeerId> {
-			self.recipients.get(&name.to_lowercase()).context("Unknown test recipient")
+		pub fn chat_id (&self, value: &str) -> Result<ChatPeerId> {
+			Ok(value.parse::<i64>().stack()?.into())
 		}
-		pub async fn debug (&self, msg: &str) -> Result<()> {
+		pub async fn debug (&self, _to: &ChatPeerId, msg: &str) -> Result<()> {
 			DELIVERIES.with(|items| items.borrow_mut().push(Delivery::Debug(msg.into())));
 			Ok(())
 		}
@@ -61,11 +55,14 @@ fn server () -> Result<mail::MailServer> {
 		.add_source(config::File::from_str(r#"
 			api_key = "test-api-key"
 			api_gateway = "https://api.telegram.org"
-			default = 0
 			fields = []
-			domains = ["example.com"]
-			[recipients]
-			"recipient@example.com" = 1
+			domains = ["example.com", "telegram"]
+			[default]
+			backends = ["telegram"]
+			[access]
+			root = "recipient@telegram"
+			[telegram.access]
+			recipient = "1"
 		"#, config::FileFormat::Toml))
 		.build().stack()?;
 	mail::MailServer::new(settings)

@@ -5,6 +5,11 @@
 
 use crate::{
 	Cursor,
+	resolve::{
+		Entry,
+		Resolver,
+		Section,
+	},
 	telegram::TelegramTransport,
 	utils::{
 		Attachment,
@@ -32,11 +37,6 @@ use mailin_embedded::{
 		OK
 	},
 };
-use regex::{
-	Regex,
-	RegexBuilder,
-	escape,
-};
 use stacked_errors::{
 	Result,
 	StackableErr,
@@ -57,8 +57,10 @@ pub struct MailServer {
 	data: Vec<u8>,
 	headers: Option<SomeHeaders>,
 	tg: Arc<TelegramTransport>,
+	/// Where diagnostics go; resolved from `[access] root`.
+	debug_to: ChatPeerId,
+	resolver: Arc<Resolver>,
 	fields: HashSet<String>,
-	address: Regex,
 }
 
 impl MailServer {
@@ -74,16 +76,6 @@ impl MailServer {
 	pub fn new (settings: config::Config) -> Result<MailServer> {
 		let api_key = settings.get_string("api_key")
 			.context("[smtp2tg.toml] missing \"api_key\" parameter.\n")?;
-		let mut recipients = HashMap::new();
-		for (name, value) in settings.get_table("recipients")
-			.context("[smtp2tg.toml] missing table \"recipients\".\n")?
-		{
-			let value = value.into_int()
-				.context("[smtp2tg.toml] \"recipient\" table values should be integers.\n")?;
-			recipients.insert(name.to_lowercase(), value);
-		}
-
-		let tg = Arc::new(TelegramTransport::new(api_key, recipients, &settings)?);
 		let fields = HashSet::<String>::from_iter(settings.get_array("fields")
 			.context("[smtp2tg.toml] \"fields\" should be an array")?
 			.iter().map(|x| x.clone().into_string().context("should be strings"))
@@ -102,35 +94,84 @@ impl MailServer {
 		if domains.is_empty() {
 			bail!("No domains, need at least one: default `localhost` would do.");
 		}
-		let re_domains = domains.iter().map(|s| escape(s))
-			.collect::<Vec<String>>().join("|");
-		let address = RegexBuilder::new(&format!("^[a-z0-9][a-z0-9.-]*(@({re_domains}))?$"))
-			.case_insensitive(true).build().stack()?;
+
+		// Routing table: endpoints in the backend blocks, redirects in [access].
+		let mut entries: HashMap<String, Entry> = HashMap::new();
+		// Leaf values of a nested table: `[access]` may hold `[access.x]`-style
+		// sub-tables, which the `config` crate exposes as nested maps.
+		let access = flatten(settings.get_table("access")
+			.context("[smtp2tg.toml] missing table \"access\".\n")?);
+		for (key, value) in access
+		{
+			let value = value.into_string()
+				.context("[smtp2tg.toml] \"access\" values should be strings.\n")?;
+			let key = key.to_lowercase();
+			if entries.insert(key.clone(), Entry {
+				target: value.clone(),
+				section: Section::Access,
+				backend: String::new(),
+			}).is_some() {
+				bail!("Config error: duplicate entry {key:?} across [access] blocks.");
+			}
+		}
+		let backends: Vec<String> = settings.get_array("default.backends")
+			.context("[smtp2tg.toml] missing \"backends\" list in [default].\n")?
+			.iter().map(|name| name.clone().into_string()
+				.context("[smtp2tg.toml] \"backends\" entries should be strings.\n"))
+			.collect::<Result<Vec<String>>>()?;
+		if backends.is_empty() {
+			bail!("[smtp2tg.toml] \"backends\" must not be empty: nothing would know where mail goes.");
+		}
+		// Backend blocks carry endpoints only; their keys join the shared space.
+		for backend in &backends {
+			let Some(_table) = settings.get_table(backend).ok() else {
+				bail!("[smtp2tg.toml] backend {backend:?} is listed in \"backends\" but has no [{backend}] block.");
+			};
+			let Ok(access) = settings.get_table(&format!("{backend}.access")) else {
+				continue;
+			};
+			for (key, value) in flatten(access) {
+				let value = value.into_string()
+					.context("[smtp2tg.toml] backend endpoint values should be strings.\n")?;
+				let key = key.to_lowercase();
+				if entries.insert(key.clone(), Entry {
+					target: value,
+					section: Section::Backend,
+					backend: backend.clone(),
+				}).is_some() {
+					bail!("Config error: duplicate entry {key:?} across [access] and [{backend}.access].");
+				}
+			}
+		}
+		let tg = Arc::new(TelegramTransport::new(api_key, &settings)?);
+		let resolver = Resolver::new(&backends, &domains, entries)?;
+		let debug_to = resolver.lookup("root")
+			.context("[smtp2tg.toml] missing \"root\" in [access]; diagnostics need a destination.\n")?
+			.and_then(|endpoint| endpoint.value.parse::<i64>().ok())
+			.map(ChatPeerId::from)
+			.context("[smtp2tg.toml] \"root\" must resolve to a Telegram chat id to receive diagnostics.\n")?;
 
 		Ok(MailServer {
 			data: vec![],
 			headers: None,
 			tg,
+			debug_to,
+			resolver: Arc::new(resolver),
 			fields,
-			address,
 		})
 	}
 
-	/// Retrieves the Telegram chat ID for a given email address, checks that
-	/// used domain is allowed.
+	/// Resolves a recipient address to a Telegram chat id.
 	///
-	/// # Arguments
-	/// * `name` - Email address or username to look up.
-	///
-	/// # Returns
-	/// * `Result<ChatPeerId>` - Telegram chat ID for the address, or default if
-	///   not found.
-	pub fn get_id (&self, name: &str) -> Result<&ChatPeerId> {
-		if self.address.is_match(name) {
-			Ok(self.tg.get(name).unwrap_or(&self.tg.default))
-		} else {
-			bail!("Email address {name:?} is not from an allowed domain.");
-	}	}
+	/// # Errors
+	/// Returns an error if the address is not from an accepted domain or does
+	/// not resolve to a configured mailbox.
+	pub fn get_id (&self, name: &str) -> Result<ChatPeerId> {
+		match self.resolver.lookup(name).stack()? {
+			Some(endpoint) => Ok(self.tg.chat_id(&endpoint.value).stack()?),
+			None => bail!("email address {name:?} is not configured"),
+		}
+	}
 
 	/// Forwards the buffered email to each distinct destination chat, using the
 	/// default chat for allowed addresses without a configured recipient.
@@ -150,18 +191,13 @@ impl MailServer {
 			let mail = mail_parser::MessageParser::new().parse(&self.data)
 				.context("Failed to parse mail.")?;
 
-			// Adding all known addresses to recipient list, for anyone else adding default
-			// Also if list is empty also adding default
-			let mut rcpt: HashSet<&ChatPeerId> = HashSet::new();
+			// Adding all known addresses to recipient list
+			let mut rcpt: HashSet<ChatPeerId> = HashSet::new();
 			if headers.to.is_empty() {
 				bail!("Relaying is disabled, and there's no destination address");
 			}
 			for item in &headers.to {
 				rcpt.insert(self.get_id(item)?);
-			};
-			if rcpt.is_empty() {
-				self.tg.debug("No recipient or envelope address.").await?;
-				rcpt.insert(&self.tg.default);
 			};
 
 			// preparing message header
@@ -196,7 +232,7 @@ impl MailServer {
 			let text_parts = mail.text_body().len();
 			let html_parts = mail.html_body().len();
 			if html_parts != text_parts {
-				self.tg.debug(&format!("Hm, we have {html_parts} HTML parts and {text_parts} text parts.")).await?;
+				self.tg.debug(&self.debug_to, &format!("Hm, we have {html_parts} HTML parts and {text_parts} text parts.")).await?;
 			}
 			let mut text_num = 0;
 			// Display the first text part as the body if it fits.
@@ -237,7 +273,7 @@ impl MailServer {
 									}
 								},
 								_ => {
-									self.tg.debug("Attachment has bad ContentType header.").await?;
+									self.tg.debug(&self.debug_to, "Attachment has bad ContentType header.").await?;
 								},
 							};
 						};
@@ -246,9 +282,9 @@ impl MailServer {
 							name: filename.unwrap_or_else(|| "Attachment.txt".into()),
 						});
 					}
-					self.tg.sendgroup(chat, files, &msg).await?;
+					self.tg.sendgroup(&chat, files, &msg).await?;
 				} else {
-					self.tg.send(chat, &msg).await?;
+					self.tg.send(&chat, &msg).await?;
 				}
 			}
 		} else {
@@ -302,7 +338,7 @@ impl mailin_embedded::Handler for MailServer {
 			if let Err(err) = self.relay_mail().await {
 				result = INTERNAL_ERROR;
 				// in case that fails - inform default recipient
-				if let Err(err) = self.tg.debug(&format!("Sending emails failed:\n{err:}")).await {
+				if let Err(err) = self.tg.debug(&self.debug_to, &format!("Sending emails failed:\n{err:}")).await {
 					// in case that also fails - write some logs and bail
 					eprintln!("{err:?}");
 				};
@@ -313,4 +349,22 @@ impl mailin_embedded::Handler for MailServer {
 		self.headers = None;
 		result
 	}
+}
+
+/// Flattens nested config tables into dotted keys.
+fn flatten (table: HashMap<String, config::Value>) -> HashMap<String, config::Value> {
+	let mut out = HashMap::new();
+	for (key, value) in table {
+		match &value.kind {
+			config::ValueKind::Table(inner) => {
+				for (name, leaf) in flatten(inner.clone()) {
+					out.insert(format!("{key}.{name}"), leaf);
+				}
+			},
+			_ => {
+				out.insert(key, value);
+			},
+		}
+	}
+	out
 }

@@ -3,6 +3,7 @@
 //! available in configuration, everything else is sent to default address.
 
 use std::{
+	net::TcpListener,
 	os::unix::fs::PermissionsExt,
 	path::Path,
 };
@@ -64,7 +65,7 @@ fn main () -> Result<()> {
 				.set_default("api_gateway", "https://api.telegram.org").stack()?
 				.set_default("fields", vec!["date", "from", "subject"]).stack()?
 				.set_default("hostname", "smtp.2.tg").stack()?
-				.set_default("listen_on", "0.0.0.0:1025").stack()?
+				.set_default("listen_on", "127.0.0.1:1025").stack()?
 				.set_default("domains", vec!["localhost",
 					hostname::get().context("Failed to get current hostname")?
 					.to_str().context("Can't convert hostname to string, bad UTF-8?")?]).stack()?
@@ -82,10 +83,14 @@ fn main () -> Result<()> {
 		let core = MailServer::new(settings)?;
 		let mut server = mailin_embedded::Server::new(core);
 
+		// The port is bound explicitly in the main loop, so mailin starts once
+		// this future is polled and no thread touches the socket before that.
+		let listener = TcpListener::bind(&listen_on).stack()?;
+		server.with_tcp_listener(listener);
+
 		// TODO: remove unwraps when mailin-embedded bumps with better error handling
 		server.with_name(server_name)
 			.with_ssl(mailin_embedded::SslConfig::None).unwrap()
-			.with_addr(listen_on).unwrap()
 			.with_num_threads(1);
 		server.serve().unwrap();
 
