@@ -1,33 +1,108 @@
 # vi:ft=toml:
-# Telegram API key
-api_key = "YOU_KNOW_WHERE_TO_GET_THIS"
+#
+# smtp2tg configuration example.
+#
+# How mail is routed:
+#   * `domains` lists the mail domains we ACCEPT. Anything else is rejected
+#     at the SMTP conversation (NO_MAILBOX).
+#   * `[default].backends` lists the backend blocks, in priority order. Each
+#     name is a label naming a block below (`telegram` -> `[telegram]`,
+#     `telegram` access -> `[telegram.access]`). Labels are arbitrary strings,
+#     may coincide with a mail domain, and should also be listed in `domains`
+#     if addresses are written with them after `@`.
+#   * `[access]` and `[<backend>.access]` share one key space. A value that
+#     looks like mail (`user@domain`) is a REDIRECT; anything else is an
+#     ENDPOINT (Telegram chat id, webhook URL). So endpoint values must not be
+#     mail-shaped: use chat ids and URLs, never a bare `name@domain` string.
+#
+# Lookup for a recipient address `user@domain`:
+#   1. exact `user@domain` key           (redirect or endpoint)
+#   2. bare `user` key                   (keys are unique, so order is irrelevant)
+#   3. otherwise the recipient is unknown and the message is refused.
+#
+# Redirects may chain (`postmaster = "arcade@example.com"`, that key absent,
+# bare `arcade` exists -> use it). Cycles are detected and are a startup error,
+# as is a redirect to a domain that is not listed in `domains`.
 
-# Telegram API gateway (when you are running your own)
-api_gateway = "https://api.telegram.org" # <- note no trailing slash
-
+# ---------------------------------------------------------------------------
+# Global settings
+#
 # where to listen on (sockets are not supported since 0.3.0)
-listen_on = "0.0.0.0:25"
+listen_on = "127.0.0.1:25"
 
 # default hostname to use when serving requests
 hostname = "smtp2tg"
 
-# which domains are allowed in addresses
+# which domains are accepted in addresses
 # this means that any unqualified recipient "somebody" will also match
 # to "somebody@each_domain"
-domains = [ "localhost", "current.hostname" ]
-
-# default recipient, should be specified
-# still can be a user, channel or group id
-default = 0
+domains = [ "localhost", "example.com", "telegram", "our.discord" ]
 
 # default fields to show in message header
 fields = [ "date", "from", "subject" ]
 
-[recipients]
-# make sure you quote emails, as "@" can't go there unquoted. And by default
-# we need FQDNs, also keep in mind emails are case insensitive
-"somebody@example.com" = 1 # user id's are positive
-"root" = -1 # group id's are negative
+# ---------------------------------------------------------------------------
+[default]
+# Priority order of backends. Must be non-empty; without it nothing knows
+# where mail goes.
+backends = ["telegram", "discord", "slack"]
 
-# to look up chat/group id you can use debug settings in Telegram clients,
-# or some bot like @getidsbot or @RawDataBot
+# ---------------------------------------------------------------------------
+# Redirects. Keys are bare mailboxes; every value here is mail-shaped, so it is
+# always a redirect. `root` is what mail addressed to an unknown bare name gets.
+[access]
+root = "arcade@telegram"
+postmaster = "arcade@example.com"
+abuse = "arcade@telegram"
+
+# ---------------------------------------------------------------------------
+# Telegram backend
+[telegram]
+backend = "telegram"
+
+# Telegram bot API key.
+api_key = "YOU_KNOW_WHERE_TO_GET_THIS"
+
+# Telegram API gateway (when you are running your own). No trailing slash.
+api_gateway = "https://api.telegram.org"
+
+# Endpoints for this backend: user ids are positive, group/channel ids are
+# negative. Keys must not contain `@` (addressed mailboxes live in [access]).
+[telegram.access]
+arcade = "-1002834928734"
+
+# ---------------------------------------------------------------------------
+# Discord backend (webhook)
+[discord]
+backend = "webhook"
+# Discord rejects requests without a proper User-Agent (Cloudflare 403).
+# format: DiscordBot ($url, $versionNumber)
+user_agent = "DiscordBot (https://fs.b1t.name/smtp2tg, 0.6.9)"
+
+# A backend uses EITHER `template` (inline string) OR `template_file` (JSON on
+# disk, mode 0600, relative to this config). Never both, never neither.
+#
+# File, embed-shaped (see discord.example.json): author = From, title = Subject,
+# description = body, footer = Date. `content` stays as the notification text.
+template_file = "discord.example.json"
+
+# Endpoint: a webhook URL. Redirects such as `webmaster = "postmaster"` belong
+# in [access] for readability.
+[discord.access]
+postmaster = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+
+# ---------------------------------------------------------------------------
+# Slack backend (incoming webhook)
+[slack]
+backend = "webhook"
+
+# Inline template: the simple path. One text line with markdown-ish formatting;
+# no attachment support on Slack, files are dropped with a warning. Limits:
+# message text 3000 chars, at most 50 blocks (12000 if markdown blocks are used).
+# An inline alternative for Discord (no embed, 2000-char limit):
+#   template = "{from}: {subject}\n\n{body}"
+template = "*{subject}*\n_{from} · {date}_\n\n{body}"
+
+# Incoming webhook URLs are channel-specific; one key per channel.
+[slack.access]
+alerts = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
