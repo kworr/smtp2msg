@@ -185,23 +185,20 @@ impl Resolver {
 		let mut depth: HashSet<Arc<Mailbox>> = HashSet::new();
 		let mut current = key.clone();
 		loop {
-			dbg!("looking: ", &current);
 			if !depth.insert(current.clone()) {
 				bail!("Duplicate found when resolving {key:?}: checked: {depth:?}");
 			}
-			if let Some(endpoint) = self.endpoint_of(&current) {
+			if let Some(endpoint) = self.endpoint_of(&current)? {
 				let target = Mailbox::new(&endpoint.value);
 				if target.domain()?.is_some() {
 					current = target;
 					continue
 				}
 				self.resolved.insert(key.clone(), endpoint.clone());
-				dbg!(&endpoint);
 				return Ok(Some(endpoint));
 			}
 			if let Some(done) = self.resolved.get(&current).cloned() {
 				self.resolved.insert(key.to_owned(), done.clone());
-				dbg!(&done);
 				return Ok(Some(done));
 			}
 			let Some(entry) = self.entries.get(&current) else {
@@ -212,13 +209,17 @@ impl Resolver {
 	}
 
 	/// The endpoint a configured key stands for, if it is one.
-	fn endpoint_of (&self, key: &Arc<Mailbox>) -> Option<Endpoint> {
+	fn endpoint_of (&self, key: &Arc<Mailbox>) -> Result<Option<Endpoint>> {
 		let entry = self.entries.get(key)
-			.or(self.entries.get(key.address))?;
-		(entry.section == Section::Backend).then(|| Endpoint {
-			backend: entry.backend.clone(),
-			value: entry.target.clone(),
-		})
+			.or(self.entries.get(&Mailbox::new(key.user()?)));
+		if let Some(entry) = entry {
+			Ok((entry.section == Section::Backend).then(|| Endpoint {
+				backend: entry.backend.clone(),
+				value: entry.target.clone(),
+			}))
+		} else {
+			Ok(None)
+		}
 	}
 
 	/// Next key to try for a redirect value, and whether it is a fallback.
