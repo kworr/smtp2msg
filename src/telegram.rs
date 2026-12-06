@@ -40,7 +40,6 @@ impl TelegramTransport {
 	///
 	/// # Arguments
 	/// * `api_key` - Telegram Bot API token.
-	/// * `recipients` - Mapping of email addresses to Telegram chat IDs.
 	/// * `settings` - Additional configuration (API gateway, default chat).
 	///
 	/// # Errors

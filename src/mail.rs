@@ -7,6 +7,7 @@ use crate::{
 	Cursor,
 	resolve::{
 		Entry,
+		Mailbox,
 		Resolver,
 		Section,
 	},
@@ -74,10 +75,12 @@ impl MailServer {
 	/// Returns an error if required configuration values are missing or invalid,
 	/// Telegram API client creation fails, or the address regex cannot be built.
 	pub fn new (settings: config::Config) -> Result<MailServer> {
+		let source_file = settings.get_string("source_file")
+			.context("Missing variable with original file name.\n")?;
 		let api_key = settings.get_string("api_key")
-			.context("[smtp2tg.toml] missing \"api_key\" parameter.\n")?;
+			.with_context(|| format!("[{source_file}] missing \"api_key\" parameter.\n"))?;
 		let fields = HashSet::<String>::from_iter(settings.get_array("fields")
-			.context("[smtp2tg.toml] \"fields\" should be an array")?
+			.with_context(|| format!("[{source_file}] \"fields\" should be an array.\n"))?
 			.iter().map(|x| x.clone().into_string().context("should be strings"))
 			.collect::<Result<Vec<String>>>()?);
 		let mut domains: HashSet<String> = HashSet::new();
@@ -89,52 +92,47 @@ impl MailServer {
 			} else {
 				bail!("Invalid domain in configuration: '{domain}'\n\
 					Domains must be valid (e.g., 'example.com', 'localhost').\n\
-					Check 'domains' array in smtp2tg.toml.");
+					Check 'domains' array in [{source_file}].");
 		}	}
 		if domains.is_empty() {
 			bail!("No domains, need at least one: default `localhost` would do.");
 		}
 
 		// Routing table: endpoints in the backend blocks, redirects in [access].
-		let mut entries: HashMap<String, Entry> = HashMap::new();
+		let mut entries: HashMap<Arc<Mailbox>, Entry> = HashMap::new();
 		// Leaf values of a nested table: `[access]` may hold `[access.x]`-style
 		// sub-tables, which the `config` crate exposes as nested maps.
-		let access = flatten(settings.get_table("access")
-			.context("[smtp2tg.toml] missing table \"access\".\n")?);
-		for (key, value) in access
-		{
+		let access = flat(settings.get_table("access")
+			.with_context(|| format!("[{source_file}] missing table \"access\".\n"))?)?;
+		for (key, value) in access {
 			let value = value.into_string()
-				.context("[smtp2tg.toml] \"access\" values should be strings.\n")?;
-			let key = key.to_lowercase();
-			if entries.insert(key.clone(), Entry {
-				target: value.clone(),
+				.with_context(|| format!("[{source_file}] \"access\" values should be strings.\n"))?;
+			if entries.insert(Mailbox::new(&key), Entry {
+				target: value,
 				section: Section::Access,
 				backend: String::new(),
 			}).is_some() {
 				bail!("Config error: duplicate entry {key:?} across [access] blocks.");
 			}
 		}
-		let backends: Vec<String> = settings.get_array("default.backends")
-			.context("[smtp2tg.toml] missing \"backends\" list in [default].\n")?
-			.iter().map(|name| name.clone().into_string()
-				.context("[smtp2tg.toml] \"backends\" entries should be strings.\n"))
-			.collect::<Result<Vec<String>>>()?;
+		let backends: Vec<String> = settings.get_array("backends")
+			.with_context(|| format!("[{source_file}] missing \"backends\" list.\n"))?
+			.iter().map(|name| name.to_string())
+			.collect::<Vec<String>>();
 		if backends.is_empty() {
-			bail!("[smtp2tg.toml] \"backends\" must not be empty: nothing would know where mail goes.");
+			bail!("[{source_file}] \"backends\" must not be empty: nothing would know where mail goes.");
 		}
 		// Backend blocks carry endpoints only; their keys join the shared space.
 		for backend in &backends {
 			let Some(_table) = settings.get_table(backend).ok() else {
-				bail!("[smtp2tg.toml] backend {backend:?} is listed in \"backends\" but has no [{backend}] block.");
+				bail!("[{source_file}] backend {backend:?} is listed in \"backends\" but has no [{backend}] block.");
 			};
 			let Ok(access) = settings.get_table(&format!("{backend}.access")) else {
 				continue;
 			};
-			for (key, value) in flatten(access) {
-				let value = value.into_string()
-					.context("[smtp2tg.toml] backend endpoint values should be strings.\n")?;
-				let key = key.to_lowercase();
-				if entries.insert(key.clone(), Entry {
+			for (key, value) in flat(access)? {
+				let value = value.to_string();
+				if entries.insert(Mailbox::new(&key), Entry {
 					target: value,
 					section: Section::Backend,
 					backend: backend.clone(),
@@ -144,12 +142,12 @@ impl MailServer {
 			}
 		}
 		let tg = Arc::new(TelegramTransport::new(api_key, &settings)?);
-		let resolver = Resolver::new(&backends, &domains, entries)?;
+		let resolver = Resolver::new(&backends, domains, entries)?;
 		let debug_to = resolver.lookup("root")
-			.context("[smtp2tg.toml] missing \"root\" in [access]; diagnostics need a destination.\n")?
+			.with_context(|| format!("[{source_file}] missing \"root\" in [access]; diagnostics need a destination.\n"))?
 			.and_then(|endpoint| endpoint.value.parse::<i64>().ok())
 			.map(ChatPeerId::from)
-			.context("[smtp2tg.toml] \"root\" must resolve to a Telegram chat id to receive diagnostics.\n")?;
+			.with_context(|| format!("[{source_file}] \"root\" must resolve to a Telegram chat id to receive diagnostics.\n"))?;
 
 		Ok(MailServer {
 			data: vec![],
@@ -351,20 +349,10 @@ impl mailin_embedded::Handler for MailServer {
 	}
 }
 
-/// Flattens nested config tables into dotted keys.
-fn flatten (table: HashMap<String, config::Value>) -> HashMap<String, config::Value> {
-	let mut out = HashMap::new();
-	for (key, value) in table {
-		match &value.kind {
-			config::ValueKind::Table(inner) => {
-				for (name, leaf) in flatten(inner.clone()) {
-					out.insert(format!("{key}.{name}"), leaf);
-				}
-			},
-			_ => {
-				out.insert(key, value);
-			},
-		}
+/// Check that there are no nested tables
+fn flat (table: HashMap<String, config::Value>) -> Result<HashMap<String, config::Value>> {
+	for value in table.values() {
+		if let config::ValueKind::Table(..) = &value.kind { bail!("Nested tables are not supported here.") }
 	}
-	out
+	Ok(table)
 }
