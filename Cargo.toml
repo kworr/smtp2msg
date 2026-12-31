@@ -7,6 +7,7 @@ license = "0BSD"
 repository = "http://fs.b1t.name/smtp2tg"
 
 [dependencies]
+async-trait = "0.1"
 async-compat = "0.2.5"
 config = { version = "0.15", default-features = false, features = [ "toml" ] }
 hostname = "0.4.1"

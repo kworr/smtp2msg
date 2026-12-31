@@ -7,19 +7,23 @@
 //! Everything is resolved once, eagerly, so a broken configuration refuses to
 //! start instead of failing on the first message.
 
-use crate::utils::RE_DOMAIN;
+use crate::Cursor;
 
 use std::{
+	borrow::Cow,
 	collections::{
 		HashMap,
 		HashSet,
 	},
+	hash::Hash,
+	fmt::Debug,
 	sync::{
 		Arc,
 		LazyLock,
 	},
 };
 
+use async_trait::async_trait;
 use regex::{
 	Regex,
 	RegexBuilder,
@@ -35,6 +39,9 @@ pub static RE_LOCAL: LazyLock<Regex> = LazyLock::new(|| {
 	RegexBuilder::new(r"^[a-z0-9][a-z0-9._-]*$")
 		.case_insensitive(true).build().expect("Invalid local part regex")
 });
+pub static RE_DOMAIN: LazyLock<Regex> = LazyLock::new(|| {
+	Regex::new(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$").expect("Invalid domain regex")
+});
 
 /// Where an entry was defined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,17 +54,17 @@ pub enum Section {
 
 /// One configured entry: the raw value and the block it came from.
 #[derive(Clone, Debug)]
-pub struct Entry {
-	pub target: String,
-	pub section: Section,
-	/// Backend label; empty for `[access]` entries.
-	pub backend: String,
+pub enum Entry {
+	// Address (unresolved)
+	Pointer(String),
+	// Address, Backend to use
+	Target(String, Arc<dyn Backend>),
 }
 
 /// A concrete destination.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub struct Endpoint {
-	pub backend: String,
+	pub backend: Arc<dyn Backend>,
 	pub value: String,
 }
 
@@ -97,6 +104,24 @@ impl Mailbox {
 	}
 }
 
+/// Stores binary attachment data and metadata for Telegram messages.
+/// The data is wrapped in a `Cursor<Vec<u8>>` for efficient streaming,
+/// while `name` holds the filename or display name of the attachment.
+#[derive(Debug)]
+pub struct Attachment {
+	pub data: Cursor<Vec<u8>>,
+	pub name: String,
+}
+
+#[async_trait]
+pub trait Backend: Debug {
+	fn new (config: HashMap<String, Cow<str>>) -> Result<Arc<Self>> where Self: Sized;
+	async fn debug (&self, to: &str, msg: &str) -> Result<()>;
+	async fn send (&self, to: &str, msg: &str) -> Result<()>;
+	async fn sendgroup (&self, to: &str, media: Vec<Attachment>, msg: &str) -> Result<()>;
+	fn validate (text: &str) -> Result<Cow<str>> where Self: Sized;
+}
+
 /// Routing table, resolved in full at construction.
 #[derive(Debug)]
 pub struct Resolver {
@@ -122,12 +147,12 @@ impl Resolver {
 	/// backend label, a redirect cycle, or a redirect to a name that is not
 	/// configured.
 	pub fn new (
-		backends: &[String],
+		backends: HashMap<String, Arc<dyn Backend>>,
 		domains: HashSet<String>,
-		entries: HashMap<Arc<Mailbox>, Entry>,
+		entries: HashMap<Arc<Mailbox>, Vec<Entry>>,
 	) -> Result<Resolver> {
 		let known: HashSet<String> = domains.iter()
-			.chain(backends).cloned().collect();
+			.chain(backends.keys()).cloned().collect();
 
 		for (key, entry) in &entries {
 			if entry.section == Section::Backend && key.domain()?.is_some() {
@@ -180,14 +205,12 @@ impl Resolver {
 		self.resolved.len()
 	}
 
-	fn resolve_key (&mut self, key: &Arc<Mailbox>) -> Result<Option<Endpoint>> {
-		// Walk the redirect chain. `depth` stores all endpoint reached
-		let mut depth: HashSet<Arc<Mailbox>> = HashSet::new();
+	fn resolve_key (&mut self, key: &Arc<Mailbox>) -> Result<Option<&Endpoint>> {
+		if let Some(endpoint) = self.resolved.get(key) {
+			return Ok(Some(endpoint))
+		}
 		let mut current = key.clone();
 		loop {
-			if !depth.insert(current.clone()) {
-				bail!("Duplicate found when resolving {key:?}: checked: {depth:?}");
-			}
 			if let Some(endpoint) = self.endpoint_of(&current)? {
 				let target = Mailbox::new(&endpoint.value);
 				if target.domain()?.is_some() {
@@ -195,11 +218,7 @@ impl Resolver {
 					continue
 				}
 				self.resolved.insert(key.clone(), endpoint.clone());
-				return Ok(Some(endpoint));
-			}
-			if let Some(done) = self.resolved.get(&current).cloned() {
-				self.resolved.insert(key.to_owned(), done.clone());
-				return Ok(Some(done));
+				return Ok(Some(&endpoint));
 			}
 			let Some(entry) = self.entries.get(&current) else {
 				bail!("Config error: {current:?} is not configured.");

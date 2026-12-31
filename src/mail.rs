@@ -6,20 +6,18 @@
 use crate::{
 	Cursor,
 	resolve::{
+		Attachment,
+		Backend,
 		Entry,
 		Mailbox,
 		Resolver,
-		Section,
 	},
 	telegram::TelegramTransport,
-	utils::{
-		Attachment,
-		RE_DOMAIN,
-		validate,
-	},
+	utils::RE_DOMAIN,
 };
 
 use std::{
+	borrow::Cow,
 	collections::{
 		HashMap,
 		HashSet,
@@ -29,6 +27,7 @@ use std::{
 };
 
 use async_compat::Compat;
+use config::ValueKind;
 use mailin_embedded::{
 	Response,
 	response::{
@@ -57,7 +56,6 @@ struct SomeHeaders {
 pub struct MailServer {
 	data: Vec<u8>,
 	headers: Option<SomeHeaders>,
-	tg: Arc<TelegramTransport>,
 	/// Where diagnostics go; resolved from `[access] root`.
 	debug_to: ChatPeerId,
 	resolver: Arc<Resolver>,
@@ -99,50 +97,59 @@ impl MailServer {
 		}
 
 		// Routing table: endpoints in the backend blocks, redirects in [access].
-		let mut entries: HashMap<Arc<Mailbox>, Entry> = HashMap::new();
+		let mut entries: HashMap<Arc<Mailbox>, Vec<Entry>> = HashMap::new();
 		// Leaf values of a nested table: `[access]` may hold `[access.x]`-style
 		// sub-tables, which the `config` crate exposes as nested maps.
 		let access = flat(settings.get_table("access")
 			.with_context(|| format!("[{source_file}] missing table \"access\".\n"))?)?;
 		for (key, value) in access {
-			let value = value.into_string()
-				.with_context(|| format!("[{source_file}] \"access\" values should be strings.\n"))?;
-			if entries.insert(Mailbox::new(&key), Entry {
-				target: value,
-				section: Section::Access,
-				backend: String::new(),
-			}).is_some() {
+			let entry = match value.kind {
+				ValueKind::String(address) => vec![Entry::Pointer(address)],
+				ValueKind::Array(items) => {
+					let mut res = vec![];
+					for item in items {
+						let item = item.clone().into_string()
+							.with_context(|| format!("Only strings are accepted, {item} is not."))?;
+						res.push(Entry::Pointer(item));
+					}
+					res
+				},
+				_ => bail!("[{source_file}] field {key} does not accept {} variables.", value.kind),
+			};
+			if entries.insert(Mailbox::new(&key), entry).is_some() {
 				bail!("Config error: duplicate entry {key:?} across [access] blocks.");
 			}
 		}
-		let backends: Vec<String> = settings.get_array("backends")
+		let backend_list: Vec<String> = settings.get_array("backends")
 			.with_context(|| format!("[{source_file}] missing \"backends\" list.\n"))?
 			.iter().map(|name| name.to_string())
 			.collect::<Vec<String>>();
-		if backends.is_empty() {
+		if backend_list.is_empty() {
 			bail!("[{source_file}] \"backends\" must not be empty: nothing would know where mail goes.");
 		}
+		let mut backends: HashMap<String, Arc<dyn Backend>> = Default::default();
 		// Backend blocks carry endpoints only; their keys join the shared space.
-		for backend in &backends {
-			let Some(_table) = settings.get_table(backend).ok() else {
+		for backend in backend_list {
+			let Some(table) = settings.get_table(&backend).ok() else {
 				bail!("[{source_file}] backend {backend:?} is listed in \"backends\" but has no [{backend}] block.");
 			};
+			let table: HashMap<String, Cow<str>> = table.iter().map(|(x, y)| (x.clone(), y.to_string().into())).collect();
 			let Ok(access) = settings.get_table(&format!("{backend}.access")) else {
 				continue;
 			};
+			let my_backend = match backend.as_str() {
+				"telegram" => TelegramTransport::new(table)?,
+				&_ => todo!(),
+			};
+			backends.insert(backend.clone(), my_backend.clone());
 			for (key, value) in flat(access)? {
 				let value = value.to_string();
-				if entries.insert(Mailbox::new(&key), Entry {
-					target: value,
-					section: Section::Backend,
-					backend: backend.clone(),
-				}).is_some() {
+				if entries.insert(Mailbox::new(&key), vec![Entry::Target(value, my_backend.clone())]).is_some() {
 					bail!("Config error: duplicate entry {key:?} across [access] and [{backend}.access].");
 				}
 			}
 		}
-		let tg = Arc::new(TelegramTransport::new(api_key, &settings)?);
-		let resolver = Resolver::new(&backends, domains, entries)?;
+		let resolver = Resolver::new(backends, domains, entries)?;
 		let debug_to = resolver.lookup("root")
 			.with_context(|| format!("[{source_file}] missing \"root\" in [access]; diagnostics need a destination.\n"))?
 			.and_then(|endpoint| endpoint.value.parse::<i64>().ok())
@@ -152,7 +159,6 @@ impl MailServer {
 		Ok(MailServer {
 			data: vec![],
 			headers: None,
-			tg,
 			debug_to,
 			resolver: Arc::new(resolver),
 			fields,

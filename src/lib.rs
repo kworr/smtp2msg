@@ -8,8 +8,7 @@
 //! bin. The lib here is just to separate all tests from main code into tests/
 
 pub mod mail;
-pub mod resolve;
 mod telegram;
-pub mod utils;
+pub mod resolve;
 
 use std::io::Cursor;
