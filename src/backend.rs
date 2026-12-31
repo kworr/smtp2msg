@@ -1,0 +1,41 @@
+//! Transport-independent backend interface and message types.
+
+use std::{
+	fmt::Debug,
+	io::Cursor,
+};
+
+use async_trait::async_trait;
+use stacked_errors::Result;
+
+/// One file or text part carried by a [`MailMessage`].
+#[derive(Clone, Debug)]
+pub struct Attachment {
+	pub data: Cursor<Vec<u8>>,
+	pub name: String,
+}
+
+/// Parsed mail in a form that every backend can deliver.
+#[derive(Clone, Debug)]
+pub struct MailMessage {
+	pub subject: Option<String>,
+	pub thread: Option<String>,
+	pub from: String,
+	pub date: Option<String>,
+	pub show_subject: bool,
+	pub show_from: bool,
+	pub show_date: bool,
+	pub text_parts: Vec<String>,
+	pub attachments: Vec<Attachment>,
+}
+
+/// Destination backend. Endpoints are opaque strings interpreted by the
+/// backend that owns them (Telegram chat id, webhook URL, etc.).
+#[async_trait]
+pub trait Backend: Debug + Send + Sync {
+	/// Sends a diagnostic message to an endpoint.
+	async fn debug (&self, to: &str, msg: &str) -> Result<()>;
+
+	/// Delivers a parsed message to an endpoint.
+	async fn deliver (&self, to: &str, message: &MailMessage) -> Result<()>;
+}

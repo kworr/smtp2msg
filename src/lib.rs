@@ -7,8 +7,9 @@
 //! for now, everything will be just .stack()?'ed and propagated like in real
 //! bin. The lib here is just to separate all tests from main code into tests/
 
+pub mod backend;
+pub mod backends;
 pub mod mail;
-mod telegram;
 pub mod resolve;
 
 use std::io::Cursor;

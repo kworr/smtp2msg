@@ -13,11 +13,12 @@ use tgbot::types::ChatPeerId;
 fn server (extra: &str) -> Result<MailServer> {
 	MailServer::new(config::Config::builder()
 		.add_source(config::File::from_str(&format!(r#"
+			source_file = "smtp2tg.toml"
+			default = -1
 			api_key = "test-api-key"
 			api_gateway = "https://api.telegram.org"
 			fields = ["date", "from", "subject"]
 			domains = ["example.com", "telegram"]
-			[default]
 			backends = ["telegram"]
 			{extra}
 		"#), Toml))
@@ -45,12 +46,12 @@ fn get_id_properly_resolves_addresses () -> Result<()> {
 		("nobody@example.com", 2),	// bare fallback onto an endpoint
 		("SOMEONE@telegram", 1),	// uppercase local part
 		("someone@TELEGRAM", 1),	// uppercase domain
+		("stranger@example.com", -1),	// unknown name in an accepted domain -> default
 	];
 	for (email, id) in cases {
 		ensure_eq!(server.get_id(email)?, ChatPeerId::from(id), format!("email [{email}] expected to return id [{id}]"));
 	}
 	let cases = [
-		"stranger@example.com",     // unknown name
 		"someone@otherdomain.net",  // not accepted
 		"@example.com",             // empty local part
 		"some@one@example.com",     // more than one '@'

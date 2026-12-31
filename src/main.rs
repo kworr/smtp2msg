@@ -63,7 +63,7 @@ fn main () -> Result<()> {
 			}	}
 			config::Config::builder()
 				.set_default("source_file", args.config.as_ref()).stack()?
-				.set_default("api_gateway", "https://api.telegram.org").stack()?
+				
 				.set_default("fields", vec!["date", "from", "subject"]).stack()?
 				.set_default("hostname", "smtp.2.tg").stack()?
 				.set_default("listen_on", "127.0.0.1:1025").stack()?

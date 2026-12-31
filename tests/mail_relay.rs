@@ -53,11 +53,12 @@ fn server () -> Result<mail::MailServer> {
 	telegram::take_deliveries();
 	let settings = config::Config::builder()
 		.add_source(config::File::from_str(r#"
+			source_file = "smtp2tg.toml"
+			default = 1
 			api_key = "test-api-key"
 			api_gateway = "https://api.telegram.org"
 			fields = []
 			domains = ["example.com", "telegram"]
-			[default]
 			backends = ["telegram"]
 			[access]
 			root = "recipient@telegram"
