@@ -5,13 +5,14 @@
 # How mail is routed:
 #   * `domains` lists the mail domains we ACCEPT. Anything else is rejected
 #     at the SMTP conversation (NO_MAILBOX).
-#   * `backends` lists backend blocks in priority order. Each name is a label
-#     naming a block below (`telegram` -> `[telegram]`). Currently only
-#     `telegram` is implemented. Labels may coincide with a mail domain and
-#     should be listed in `domains` if addresses are written with them after `@`.
+#   * `backends` lists backend block labels in priority order. Labels are
+#     arbitrary; every backend block must declare its implementation with the
+#     required `backend` field ("telegram" or "webhook"). Labels may coincide
+#     with a mail domain and should be listed in `domains` if addresses are
+#     written with them after `@`.
 #   * `[<backend>.access]` holds endpoints owned by that backend (for Telegram:
-#     chat ids). Endpoint values must not be mail-shaped: use chat ids or URLs,
-#     never a bare `name@domain` string.
+#     chat ids; for webhook: HTTP(S) URLs). Endpoint values must not be
+#     mail-shaped: use chat ids or URLs, never a bare `name@domain` string.
 #   * `[access]` holds redirects to other mailboxes/addresses. Keys in `[access]`
 #     and in every `[<backend>.access]` share one key space.
 #
@@ -48,7 +49,7 @@ fields = [ "date", "from", "subject" ]
 default = "root"
 
 # Priority order of backend blocks. Must be non-empty.
-backends = [ "telegram" ]
+backends = [ "telegram", "discord" ]
 
 # ---------------------------------------------------------------------------
 # Redirects.
@@ -60,6 +61,8 @@ abuse = "arcade@telegram"
 # ---------------------------------------------------------------------------
 # Telegram backend
 [telegram]
+backend = "telegram"
+
 # Telegram bot API key.
 api_key = "YOU_KNOW_WHERE_TO_GET_THIS"
 
@@ -73,3 +76,30 @@ api_gateway = "https://api.telegram.org"
 # [access]).
 [telegram.access]
 arcade = -1002834928734
+
+# ---------------------------------------------------------------------------
+# Webhook backend (example: Discord webhook)
+[discord]
+backend = "webhook"
+
+# Optional User-Agent header; defaults to smtp2tg/<version>.
+# Discord rejects requests without a proper User-Agent (Cloudflare 403).
+# format: DiscordBot ($url, $versionNumber)
+user_agent = "DiscordBot (https://fs.b1t.name/smtp2tg, 0.7.0)"
+
+# A webhook backend uses EITHER `template` (inline JSON string) OR
+# `template_file` (JSON on disk, mode 0600, relative to this config).
+# Never both, never neither.
+#
+# Template placeholders in JSON string values:
+#   {from} {subject} {thread} {body} {date} {date_iso}
+# `{body}` joins all text parts; `{date_iso}` is the RFC 3339 mail date.
+#
+# File example (see discord.example.json): author = From, title = Subject,
+# description = body, footer = Date. `content` is the notification text.
+template_file = "discord.example.json"
+
+# Endpoints: HTTP(S) webhook URLs. Redirects such as
+# `webmaster = "postmaster"` belong in [access] for readability.
+[discord.access]
+webhook = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"

@@ -1,6 +1,7 @@
 //! Backend registry and configuration loading.
 
 pub mod telegram;
+pub mod webhook;
 
 use std::sync::Arc;
 
@@ -29,9 +30,12 @@ pub fn load (settings: &config::Config) -> Result<Vec<(String, Arc<dyn Backend>)
 		if settings.get_table(&name).is_err() {
 			bail!("[{source_file}] backend {name:?} is listed in \"backends\" but has no [{name}] block.");
 		}
-		let backend: Arc<dyn Backend> = match name.as_str() {
+		let backend_type = settings.get_string(&format!("{name}.backend"))
+			.with_context(|| format!("[{source_file}] backend {name:?} needs a \"backend\" field."))?;
+		let backend: Arc<dyn Backend> = match backend_type.as_str() {
 			"telegram" => telegram::TelegramTransport::new(settings, &name)?,
-			other => bail!("[{source_file}] backend {other:?} is listed in \"backends\" but is not implemented."),
+			"webhook" => webhook::WebhookTransport::new(settings, &name)?,
+			other => bail!("[{source_file}] backend {name:?} uses unknown backend type {other:?}."),
 		};
 		backends.push((name, backend));
 	}

@@ -159,9 +159,9 @@ fn secure_malformed_config_reports_parse_context () {
 fn required_settings_remain_required_after_applying_defaults () {
 	for (config, expected) in [
 		("backends = ['telegram']\ndomains = ['example.com']\n[access]\nroot = 'root@example.com'\n", "backend \"telegram\" is listed"),
-		("default = 'root'\nbackends = ['telegram']\ndomains = ['example.com']\n[telegram]\napi_gateway = 'https://api.telegram.org'\n[access]\nroot = 'root@example.com'\n", "api_key"),
+		("default = 'root'\nbackends = ['telegram']\ndomains = ['example.com']\n[telegram]\nbackend = 'telegram'\napi_gateway = 'https://api.telegram.org'\n[access]\nroot = 'root@example.com'\n", "api_key"),
 		("default = 'root'\nbackends = []\ndomains = ['example.com']\n[access]\nroot = 'root@example.com'\n", "backends"),
-		("default = 'root'\nbackends = ['telegram']\ndomains = ['example.com']\n[telegram]\napi_key = 'test-api-key'\n", "access"),
+		("default = 'root'\nbackends = ['telegram']\ndomains = ['example.com']\n[telegram]\nbackend = 'telegram'\napi_key = 'test-api-key'\n", "access"),
 	] {
 		let dir = TestDir::new();
 		dir.config("smtp2tg.toml", config, 0o600);
@@ -200,7 +200,7 @@ fn entry_point_serves_smtp_with_defaults_and_configuration_overrides () {
 		let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
 		let address = reservation.local_addr().unwrap();
 		dir.config("smtp2tg.toml", &format!(
-			"default = 'root'\nlisten_on = '{address}'\nbackends = ['telegram']\n{defaults}{overrides}[telegram]\napi_key = 'test-api-key'\n[access]\n{route}"), 0o600);
+			"default = 'root'\nlisten_on = '{address}'\nbackends = ['telegram']\n{defaults}{overrides}[telegram]\nbackend = 'telegram'\napi_key = 'test-api-key'\n[access]\n{route}"), 0o600);
 		drop(reservation);
 		let mut process = dir.spawn(&[]);
 		let mut stream = BufReader::new(process.connect(address));

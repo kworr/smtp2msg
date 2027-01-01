@@ -30,7 +30,8 @@ domains = ["example.com", "localhost", "telegram"]
 # Resolved through the routing table below.
 default = "root"
 
-# Backend blocks in priority order. Currently only "telegram" is implemented.
+# Backend labels in priority order. Names are arbitrary; each block declares
+# its implementation with the required `backend` field.
 backends = ["telegram"]
 
 # Redirects: mail-shaped values point to another mailbox or address.
@@ -39,6 +40,7 @@ root = "admin@telegram"
 alerts = "alerts@telegram"
 
 [telegram]
+backend = "telegram"
 api_key = "replace-with-your-telegram-bot-token"
 # Optional; this is the default when omitted.
 api_gateway = "https://api.telegram.org"
@@ -56,13 +58,38 @@ All recipient addresses are internally lowercased, so `UserName` equals `usernam
 ### Routing
 - `domains` lists accepted mail domains. Mail for other domains is rejected.
 - `[access]` holds redirects to other mailboxes/addresses; `[<backend>.access]`
-  holds endpoints interpreted by that backend (Telegram chat ids now, webhook
-  URLs later). Keys across both share one namespace.
+  holds endpoints interpreted by that backend (Telegram chat ids or webhook
+  URLs). Keys across both share one namespace.
+- Every backend block is named by an arbitrary label and must contain a
+  `backend` field selecting its implementation: `"telegram"` or `"webhook"`.
 - Lookup tries the exact `user@domain` key, then the bare `user` key, then falls
   back to `default` for unknown names in an accepted domain.
 - Redirects are resolved at startup. A dangling redirect or a redirect to an
   unknown domain is a startup error.
 - `default` is a key or address resolved through the same routing table.
+
+### Webhook backends
+- `backend = "webhook"` POSTs a JSON payload to each endpoint URL from
+  `[<label>.access]`. Endpoint values must be `http://` or `https://` URLs.
+- Set exactly one of `template` (inline JSON string) or `template_file` (JSON
+  file relative to the config file, mode `0600`).
+- Placeholders in JSON string values: `{from}`, `{subject}`, `{thread}`,
+  `{body}`, `{date}`, `{date_iso}`. `{body}` joins all text parts; inserted
+  text is not re-expanded. `{date_iso}` is the RFC 3339 mail date.
+- `user_agent` is optional and defaults to `smtp2tg/<version>`.
+- JSON posts only for now; attachments are not uploaded yet.
+
+```toml
+backends = ["telegram", "discord"]
+
+[discord]
+backend = "webhook"
+user_agent = "DiscordBot (https://example.com/smtp2tg, 0.7.0)"
+template_file = "discord.example.json"
+
+[discord.access]
+webhook = "https://discord.com/api/v10/webhooks/000000000000000000/TOKEN"
+```
 
 ---
 
@@ -101,9 +128,9 @@ chmod 600 smtp2tg.toml
 ## How it works
 1. A client (e.g., Postfix) sends an email to `listen_on` (e.g., `127.0.0.1:1025`).
 2. smtp2tg parses the email and resolves recipients through the routing table.
-3. Each destination backend renders the message (Telegram uses HTML) and
-   delivers it to the resolved endpoint. Unknown names in accepted domains go
-   to `default`; diagnostics also go there.
+3. Each destination backend renders the message (Telegram uses HTML, webhooks
+   use JSON templates) and delivers it to the resolved endpoint. Unknown names
+   in accepted domains go to `default`; diagnostics also go there.
 
 ### Example: Email → Telegram
 **Incoming email:**

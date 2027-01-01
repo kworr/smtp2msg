@@ -23,6 +23,7 @@ fn server (extra: &str) -> Result<MailServer> {
 		domains = ["example.com", "telegram"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		api_gateway = "https://api.telegram.org"
 		{extra}
@@ -88,6 +89,7 @@ fn wrong_server_config () -> Result<()> {
 		fields = []
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[access]
 		fallback = "fallback@example.com"
@@ -102,6 +104,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[telegram.access]
 		fallback = "-1"
@@ -114,6 +117,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_gateway = "https://api.telegram.org"
 		[access]
 		fallback = "fallback@example.com"
@@ -128,6 +132,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[access]
 		fallback = "fallback@nowhere"
@@ -142,6 +147,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[access]
 		fallback = "a@example.com"
@@ -155,6 +161,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[access]
 		fallback = "fallback"
@@ -169,6 +176,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[access]
 		fallback = "fallback@example.com"
@@ -182,6 +190,7 @@ fn wrong_server_config () -> Result<()> {
 		domains = ["example.com"]
 		backends = ["telegram"]
 		[telegram]
+		backend = "telegram"
 		api_key = "test-api-key"
 		[access]
 		fallback = "fallback@example.com"

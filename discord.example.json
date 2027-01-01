@@ -1,0 +1,14 @@
+{
+  "username": "smtp2tg",
+  "content": "{from}: {subject}",
+  "allowed_mentions": { "parse": [] },
+  "embeds": [
+    {
+      "author": { "name": "{from}" },
+      "title": "{subject}",
+      "description": "{body}",
+      "timestamp": "{date_iso}",
+      "footer": { "text": "{date}" }
+    }
+  ]
+}

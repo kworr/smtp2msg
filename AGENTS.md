@@ -22,6 +22,7 @@ SMTP receive and mail parsing live in `mail.rs`; recipient routing lives in `res
 | Backend contract | `src/backend.rs` | `Backend` trait, `MailMessage`, `Attachment` |
 | Backend registry | `src/backends/mod.rs` | Loads configured backend blocks in `backends` order |
 | Telegram backend | `src/backends/telegram.rs` | Telegram config, HTML rendering, validation, API delivery |
+| Webhook backend | `src/backends/webhook.rs` | JSON template rendering and HTTP POST delivery |
 | Resolver | `src/resolve.rs` | Mailbox parsing, mailbox/endpoint routing, eager resolution |
 | Mail server | `src/mail.rs` | `mailin_embedded::Handler`, config routing table, mail parsing |
 | CLI/config | `src/main.rs` | Config loading, defaults, permission check, SMTP listener |
@@ -39,7 +40,7 @@ pub trait Backend: Debug + Send + Sync {
 
 - `MailMessage` is transport-neutral: selected header fields as booleans, subject/thread/from/date, text parts, attachments.
 - `decode_endpoint` lets each backend interpret its own `[<backend>.access]` values.
-- Only `telegram` is implemented; `backends::load` fails on other labels.
+- `backends::load` dispatches on each block's required `backend` field: `"telegram"` or `"webhook"`. Block labels are arbitrary.
 - `MailServer::with_backends` is the test seam for injecting a recording backend.
 
 ## Routing and Config
@@ -56,8 +57,10 @@ Global keys:
 Tables:
 
 - `[access]`: redirects; values are strings or arrays of strings pointing at another mailbox/address.
-- `[<backend>.access]`: endpoints owned by that backend; keys must not contain `@`.
+- `[<label>]`: backend block; label is arbitrary, `backend` field selects `telegram` or `webhook`.
+- `[<label>.access]`: endpoints owned by that backend; keys must not contain `@`.
 - `[telegram]`: `api_key` required; `api_gateway` optional, defaults to `https://api.telegram.org`.
+- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config, mode `0600`); `user_agent` optional, defaults to `smtp2tg/<version>`.
 
 Lookup for `user@domain`:
 
@@ -84,6 +87,14 @@ Validation at startup:
 - `Backend::debug` wraps text in `<pre>...</pre>` after `validate`.
 - API auth is denied on SMTP; TLS config is `SslConfig::None`.
 
+### Webhook specifics
+
+- Endpoint values must be `http://` or `https://` URLs.
+- Templates are JSON with placeholders in string values: `{from}`, `{subject}`, `{thread}`, `{body}` (all text parts joined with `\n\n`), `{date}`, `{date_iso}` (both the RFC 3339 mail date). Substitution is single-pass, so inserted text is not re-expanded and unknown placeholders stay literal.
+- Delivery POSTs serialized JSON with `Content-Type: application/json` and the configured `User-Agent` through `ureq` inside `smol::unblock`.
+- `debug` POSTs `{"content": msg, "allowed_mentions": {"parse": []}}`.
+- Attachments are not uploaded by the webhook backend yet; only JSON payloads are posted.
+
 ## Mail Flow
 
 1. `MailServer` implements `mailin_embedded::Handler`; AUTH methods reject, `rcpt` succeeds when `destinations(to)` resolves, `data_start` stores envelope, `data` buffers bytes.
@@ -97,7 +108,7 @@ Validation at startup:
 - Config file must have mode `0600`; `main.rs` rejects insecure permissions before parsing.
 - `source_file` is injected as a config default for error messages and is not a user setting.
 - Code uses tabs.
-- Tests are integration tests in `tests/`: `cli.rs`, `mail.rs`, `mail_relay.rs`, `resolve.rs`, `telegram.rs`. One CLI SMTP test is `#[ignore]` due to a port race.
+- Tests are integration tests in `tests/`: `cli.rs`, `mail.rs`, `mail_relay.rs`, `resolve.rs`, `telegram.rs`, `webhook.rs`. One CLI SMTP test is `#[ignore]` due to a port race.
 
 ## Gotchas
 
@@ -105,5 +116,5 @@ Validation at startup:
 - Diagnostics and unknown-recipient fallback use the same `default` endpoints.
 - `fields` controls which header labels Telegram renders; `subject` falls back to `thread_name()`.
 - Extra text MIME parts are delivered as text attachments by the Telegram backend, not appended to the inline body.
-- `discord.example.json` exists as a template placeholder but no Discord backend reads it yet.
-- `ureq` and `serde_json` are declared dependencies but currently unused.
+- `discord.example.json` is a sample JSON template for a `webhook` backend block.
+- Webhook attachments are ignored for now.
