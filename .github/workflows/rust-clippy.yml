@@ -1,8 +1,9 @@
 name: rust-ci
 on:
   push:
-    branches: [ master, release ]
+    branches: [ release ]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +17,6 @@ jobs:
   rust-ci-run:
     name: Run rust-clippy analyzing and tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || (github.head_ref != 'master' && github.head_ref != 'release')
     steps:
       # SETUP
       - uses: actions/checkout@v7
