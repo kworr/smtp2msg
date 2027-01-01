@@ -1,0 +1,109 @@
+# smtp2tg
+
+SMTP gateway that receives mail, parses it, and routes it to configured backends.
+
+## Quick Reference
+
+| What | Value |
+|------|-------|
+| Language | Rust (edition 2024) |
+| Package | `smtp2tg` 0.7.0 |
+| Entry point | `src/main.rs` |
+| Library | `src/lib.rs` |
+| Build | `cargo build` |
+| Test | `cargo test --offline` |
+
+## Architecture
+
+SMTP receive and mail parsing live in `mail.rs`; recipient routing lives in `resolve.rs`; delivery transports implement `backend::Backend`. `mail.rs` never names a concrete backend.
+
+| Module | Path | Purpose |
+|--------|------|---------|
+| Backend contract | `src/backend.rs` | `Backend` trait, `MailMessage`, `Attachment` |
+| Backend registry | `src/backends/mod.rs` | Loads configured backend blocks in `backends` order |
+| Telegram backend | `src/backends/telegram.rs` | Telegram config, HTML rendering, validation, API delivery |
+| Resolver | `src/resolve.rs` | Mailbox parsing, mailbox/endpoint routing, eager resolution |
+| Mail server | `src/mail.rs` | `mailin_embedded::Handler`, config routing table, mail parsing |
+| CLI/config | `src/main.rs` | Config loading, defaults, permission check, SMTP listener |
+
+### Backend boundary
+
+```rust
+#[async_trait]
+pub trait Backend: Debug + Send + Sync {
+    async fn debug(&self, to: &str, msg: &str) -> Result<()>;
+    async fn deliver(&self, to: &str, message: &MailMessage) -> Result<()>;
+    fn decode_endpoint(&self, key: &str, value: config::Value) -> Result<String>;
+}
+```
+
+- `MailMessage` is transport-neutral: selected header fields as booleans, subject/thread/from/date, text parts, attachments.
+- `decode_endpoint` lets each backend interpret its own `[<backend>.access]` values.
+- Only `telegram` is implemented; `backends::load` fails on other labels.
+- `MailServer::with_backends` is the test seam for injecting a recording backend.
+
+## Routing and Config
+
+Global keys:
+
+- `listen_on` (default `127.0.0.1:1025`)
+- `hostname` (default `smtp.2.tg`)
+- `fields` (default `["date", "from", "subject"]`)
+- `domains` (default `["localhost", <system hostname>]`)
+- `default` (required key or address resolved through the routing table)
+- `backends` (required non-empty list of backend labels)
+
+Tables:
+
+- `[access]`: redirects; values are strings or arrays of strings pointing at another mailbox/address.
+- `[<backend>.access]`: endpoints owned by that backend; keys must not contain `@`.
+- `[telegram]`: `api_key` required; `api_gateway` optional, defaults to `https://api.telegram.org`.
+
+Lookup for `user@domain`:
+
+1. exact `user@domain` resolved entry
+2. bare `user` resolved entry
+3. unknown name in an accepted domain -> `default` endpoints
+4. domain not in `domains` -> error/reject
+
+Validation at startup:
+
+- keys are lowercased
+- duplicate keys across `[access]` and backend access blocks fail
+- backend labels and accepted `domains` form the allowed redirect domains
+- redirect targets must exist; resolution runs iteratively until no progress, then remaining entries fail
+- there is no cycle detection; an unresolved cyclic chain fails as no-progress
+- `default` must resolve to a configured mailbox
+
+### Telegram specifics
+
+- Config block `[telegram]`; endpoints in `[telegram.access]`.
+- Chat ids must fit in signed 64-bit `i64`, written as TOML integers or decimal strings; values are normalized to decimal strings. Bool/float/non-numeric strings fail at config load.
+- `render_message` builds Telegram HTML: `<blockquote expandable>` header fields plus `<pre>` body; HTML special chars escaped; text containing closing `</pre>`/`</code>` is rejected.
+- First text part is inlined only when escaped message fits under 4096 bytes; remaining text parts become `Attachment.txt` documents, followed by mail attachments.
+- `Backend::debug` wraps text in `<pre>...</pre>` after `validate`.
+- API auth is denied on SMTP; TLS config is `SslConfig::None`.
+
+## Mail Flow
+
+1. `MailServer` implements `mailin_embedded::Handler`; AUTH methods reject, `rcpt` succeeds when `destinations(to)` resolves, `data_start` stores envelope, `data` buffers bytes.
+2. `data_end` parses the buffered message, resolves all recipients to distinct endpoints (same backend Arc plus endpoint value deduplicated), extracts text parts and attachments, and calls each endpoint's `Backend::deliver`.
+3. On relay failure, `data_end` returns `INTERNAL_ERROR` and sends the error to the `default` endpoints via `Backend::debug`.
+4. Missing envelope, empty recipient list, parse/extraction errors become relay errors and produce `INTERNAL_ERROR`.
+
+## Conventions
+
+- Fallible functions return `stacked_errors::Result` and use `.stack()`/`.with_context()`; do not introduce plain `Result<_, E>` variants.
+- Config file must have mode `0600`; `main.rs` rejects insecure permissions before parsing.
+- `source_file` is injected as a config default for error messages and is not a user setting.
+- Code uses tabs.
+- Tests are integration tests in `tests/`: `cli.rs`, `mail.rs`, `mail_relay.rs`, `resolve.rs`, `telegram.rs`. One CLI SMTP test is `#[ignore]` due to a port race.
+
+## Gotchas
+
+- `default` is generic routing data, not a Telegram chat id; unknown names in accepted domains fan out to all its endpoints.
+- Diagnostics and unknown-recipient fallback use the same `default` endpoints.
+- `fields` controls which header labels Telegram renders; `subject` falls back to `thread_name()`.
+- Extra text MIME parts are delivered as text attachments by the Telegram backend, not appended to the inline body.
+- `discord.example.json` exists as a template placeholder but no Discord backend reads it yet.
+- `ureq` and `serde_json` are declared dependencies but currently unused.
