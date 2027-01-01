@@ -5,51 +5,53 @@
 # How mail is routed:
 #   * `domains` lists the mail domains we ACCEPT. Anything else is rejected
 #     at the SMTP conversation (NO_MAILBOX).
-#   * `[default].backends` lists the backend blocks, in priority order. Each
-#     name is a label naming a block below (`telegram` -> `[telegram]`,
-#     `telegram` access -> `[telegram.access]`). Labels are arbitrary strings,
-#     may coincide with a mail domain, and should also be listed in `domains`
-#     if addresses are written with them after `@`.
-#   * `[access]` and `[<backend>.access]` share one key space. A value that
-#     looks like mail (`user@domain`) is a REDIRECT; anything else is an
-#     ENDPOINT (Telegram chat id, webhook URL). So endpoint values must not be
-#     mail-shaped: use chat ids and URLs, never a bare `name@domain` string.
+#   * `backends` lists backend blocks in priority order. Each name is a label
+#     naming a block below (`telegram` -> `[telegram]`). Currently only
+#     `telegram` is implemented. Labels may coincide with a mail domain and
+#     should be listed in `domains` if addresses are written with them after `@`.
+#   * `[<backend>.access]` holds endpoints owned by that backend (for Telegram:
+#     chat ids). Endpoint values must not be mail-shaped: use chat ids or URLs,
+#     never a bare `name@domain` string.
+#   * `[access]` holds redirects to other mailboxes/addresses. Keys in `[access]`
+#     and in every `[<backend>.access]` share one key space.
 #
 # Lookup for a recipient address `user@domain`:
-#   1. exact `user@domain` key           (redirect or endpoint)
-#   2. bare `user` key                   (keys are unique, so order is irrelevant)
-#   3. otherwise the recipient is unknown and the message is refused.
+#   1. exact `user@domain` key
+#   2. bare `user` key
+#   3. unknown name in an accepted domain -> the `default` destination
+#   4. domain not listed in `domains` -> rejected
 #
-# Redirects may chain (`postmaster = "arcade@example.com"`, that key absent,
-# bare `arcade` exists -> use it). Cycles are detected and are a startup error,
-# as is a redirect to a domain that is not listed in `domains`.
+# Redirects may chain (`postmaster = "arcade@example.com"`, exact key absent,
+# bare `arcade` exists -> use it). Everything is resolved at startup; dangling
+# redirects and redirects to unknown domains are startup errors.
+#
+# `default` is a key or address resolved through the same routing table. It
+# receives mail for unknown names in accepted domains and backend diagnostics.
 
 # ---------------------------------------------------------------------------
 # Global settings
 #
-# where to listen on (sockets are not supported since 0.3.0)
-listen_on = "127.0.0.1:25"
+# Where to listen on. Default is 127.0.0.1:1025.
+listen_on = "127.0.0.1:1025"
 
-# default hostname to use when serving requests
-hostname = "smtp2tg"
+# Default hostname to use when serving requests.
+hostname = "smtp.2.tg"
 
-# which domains are accepted in addresses
-# this means that any unqualified recipient "somebody" will also match
-# to "somebody@each_domain"
-domains = [ "localhost", "example.com", "telegram", "our.discord" ]
+# Which domains are accepted in addresses. Unqualified recipients such as
+# "somebody" fall back to the bare key and match configured domain addresses.
+domains = [ "localhost", "example.com", "telegram" ]
 
-# default fields to show in message header
+# Which fields to show in the message header.
 fields = [ "date", "from", "subject" ]
 
-# ---------------------------------------------------------------------------
-[default]
-# Priority order of backends. Must be non-empty; without it nothing knows
-# where mail goes.
-backends = ["telegram", "discord", "slack"]
+# Destination for unknown recipients and diagnostics.
+default = "root"
+
+# Priority order of backend blocks. Must be non-empty.
+backends = [ "telegram" ]
 
 # ---------------------------------------------------------------------------
-# Redirects. Keys are bare mailboxes; every value here is mail-shaped, so it is
-# always a redirect. `root` is what mail addressed to an unknown bare name gets.
+# Redirects.
 [access]
 root = "arcade@telegram"
 postmaster = "arcade@example.com"
@@ -58,51 +60,15 @@ abuse = "arcade@telegram"
 # ---------------------------------------------------------------------------
 # Telegram backend
 [telegram]
-backend = "telegram"
-
 # Telegram bot API key.
 api_key = "YOU_KNOW_WHERE_TO_GET_THIS"
 
 # Telegram API gateway (when you are running your own). No trailing slash.
+# Optional; defaults to https://api.telegram.org.
 api_gateway = "https://api.telegram.org"
 
 # Endpoints for this backend: user ids are positive, group/channel ids are
-# negative. Keys must not contain `@` (addressed mailboxes live in [access]).
+# negative. Chat ids may be TOML integers or strings. Keys must not contain `@`
+# (addressed mailboxes live in [access]).
 [telegram.access]
-arcade = "-1002834928734"
-
-# ---------------------------------------------------------------------------
-# Discord backend (webhook)
-[discord]
-backend = "webhook"
-# Discord rejects requests without a proper User-Agent (Cloudflare 403).
-# format: DiscordBot ($url, $versionNumber)
-user_agent = "DiscordBot (https://fs.b1t.name/smtp2tg, 0.6.9)"
-
-# A backend uses EITHER `template` (inline string) OR `template_file` (JSON on
-# disk, mode 0600, relative to this config). Never both, never neither.
-#
-# File, embed-shaped (see discord.example.json): author = From, title = Subject,
-# description = body, footer = Date. `content` stays as the notification text.
-template_file = "discord.example.json"
-
-# Endpoint: a webhook URL. Redirects such as `webmaster = "postmaster"` belong
-# in [access] for readability.
-[discord.access]
-postmaster = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-
-# ---------------------------------------------------------------------------
-# Slack backend (incoming webhook)
-[slack]
-backend = "webhook"
-
-# Inline template: the simple path. One text line with markdown-ish formatting;
-# no attachment support on Slack, files are dropped with a warning. Limits:
-# message text 3000 chars, at most 50 blocks (12000 if markdown blocks are used).
-# An inline alternative for Discord (no embed, 2000-char limit):
-#   template = "{from}: {subject}\n\n{body}"
-template = "*{subject}*\n_{from} · {date}_\n\n{body}"
-
-# Incoming webhook URLs are channel-specific; one key per channel.
-[slack.access]
-alerts = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+arcade = -1002834928734

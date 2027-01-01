@@ -21,20 +21,47 @@ cargo build --release
 
 ### Example configuration
 ```toml
-api_key = "replace-with-your-telegram-bot-token"
-api_gateway = "https://api.telegram.org"
 listen_on = "127.0.0.1:1025"
+hostname = "smtp.2.tg"
 fields = ["date", "from", "subject"]
-domains = ["example.com", "localhost"]
+domains = ["example.com", "localhost", "telegram"]
 
-default = 0
+# Recipient for unknown names in accepted domains and for diagnostics.
+# Resolved through the routing table below.
+default = "root"
 
-[recipients]
-"admin@example.com" = 12345678
-"alerts@example.com" = -10012345678
+# Backend blocks in priority order. Currently only "telegram" is implemented.
+backends = ["telegram"]
+
+# Redirects: mail-shaped values point to another mailbox or address.
+[access]
+root = "admin@telegram"
+alerts = "alerts@telegram"
+
+[telegram]
+api_key = "replace-with-your-telegram-bot-token"
+# Optional; this is the default when omitted.
+api_gateway = "https://api.telegram.org"
+
+# Endpoints owned by the Telegram backend. Values may be TOML integers or
+# strings; negative ids are groups/channels. Keys must not contain `@`.
+[telegram.access]
+admin = 12345678
+alerts = -10012345678
 ```
 
-All recipients are internally lowercased, so `UserName` equals `username`.
+All recipient addresses are internally lowercased, so `UserName` equals `username`.
+
+### Routing
+- `domains` lists accepted mail domains. Mail for other domains is rejected.
+- `[access]` holds redirects to other mailboxes/addresses; `[<backend>.access]`
+  holds endpoints interpreted by that backend (Telegram chat ids now, webhook
+  URLs later). Keys across both share one namespace.
+- Lookup tries the exact `user@domain` key, then the bare `user` key, then falls
+  back to `default` for unknown names in an accepted domain.
+- Redirects are resolved at startup. A dangling redirect or a redirect to an
+  unknown domain is a startup error.
+- `default` is a key or address resolved through the same routing table.
 
 ---
 
@@ -72,8 +99,10 @@ chmod 600 smtp2tg.toml
 ---
 ## How it works
 1. A client (e.g., Postfix) sends an email to `listen_on` (e.g., `127.0.0.1:1025`).
-2. smtp2tg parses the email and converts it to a Telegram message.
-3. The message is sent to the specified chat (or `default` if address is unknown).
+2. smtp2tg parses the email and resolves recipients through the routing table.
+3. Each destination backend renders the message (Telegram uses HTML) and
+   delivers it to the resolved endpoint. Unknown names in accepted domains go
+   to `default`; diagnostics also go there.
 
 ### Example: Email → Telegram
 **Incoming email:**
