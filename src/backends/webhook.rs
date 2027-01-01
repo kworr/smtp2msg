@@ -2,7 +2,6 @@
 
 use std::{
 	collections::HashMap,
-	fs,
 	path::Path,
 	sync::Arc,
 };
@@ -57,22 +56,7 @@ impl WebhookTransport {
 					let base = Path::new(&source_file).parent().unwrap_or(Path::new("."));
 					base.join(path)
 				};
-				let metadata = fs::metadata(&path)
-					.with_context(|| format!("[{source_file}] cannot read template file {path:?}."))?;
-				#[cfg(unix)]
-				{
-					use std::os::unix::fs::PermissionsExt;
-					let mode = metadata.permissions().mode();
-					if (!0o100600 & mode) > 0 {
-						bail!("Template file permissions are insecure {path:?}\n\
-							Current permissions: {mode:o}\n\
-							Required: 0600 (owner read/write only).\n\
-							Fix with: chmod 600 {path:?}");
-					}
-				}
-				#[cfg(not(unix))]
-				let _ = metadata;
-				fs::read_to_string(&path)
+				std::fs::read_to_string(&path)
 					.with_context(|| format!("[{source_file}] cannot read template file {path:?}."))?
 			},
 		};

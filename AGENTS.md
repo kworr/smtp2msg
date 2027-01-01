@@ -60,7 +60,7 @@ Tables:
 - `[<label>]`: backend block; label is arbitrary, `backend` field selects `telegram` or `webhook`.
 - `[<label>.access]`: endpoints owned by that backend; keys must not contain `@`.
 - `[telegram]`: `api_key` required; `api_gateway` optional, defaults to `https://api.telegram.org`.
-- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config, mode `0600`); `user_agent` optional, defaults to `smtp2tg/<version>`.
+- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config); `user_agent` optional, defaults to `smtp2tg/<version>`.
 
 Lookup for `user@domain`:
 

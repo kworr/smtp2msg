@@ -88,7 +88,7 @@ backend = "webhook"
 user_agent = "DiscordBot (https://fs.b1t.name/smtp2tg, 0.7.0)"
 
 # A webhook backend uses EITHER `template` (inline JSON string) OR
-# `template_file` (JSON on disk, mode 0600, relative to this config).
+# `template_file` (JSON on disk, relative to this config).
 # Never both, never neither.
 #
 # Template placeholders in JSON string values:

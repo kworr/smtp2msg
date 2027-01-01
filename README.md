@@ -72,7 +72,7 @@ All recipient addresses are internally lowercased, so `UserName` equals `usernam
 - `backend = "webhook"` POSTs a JSON payload to each endpoint URL from
   `[<label>.access]`. Endpoint values must be `http://` or `https://` URLs.
 - Set exactly one of `template` (inline JSON string) or `template_file` (JSON
-  file relative to the config file, mode `0600`).
+  file relative to the config file).
 - Placeholders in JSON string values: `{from}`, `{subject}`, `{thread}`,
   `{body}`, `{date}`, `{date_iso}`. `{body}` joins all text parts; inserted
   text is not re-expanded. `{date_iso}` is the RFC 3339 mail date.

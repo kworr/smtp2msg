@@ -5,7 +5,6 @@ use std::{
 		Write,
 	},
 	net::TcpListener,
-	os::unix::fs::PermissionsExt,
 	path::PathBuf,
 	sync::atomic::{
 		AtomicUsize,
@@ -79,7 +78,7 @@ fn inline_template_renders_placeholders_once () -> Result<()> {
 }
 
 #[test]
-fn template_file_is_relative_to_config_and_requires_0600 () -> Result<()> {
+fn template_file_is_relative_to_config () -> Result<()> {
 	static NEXT: AtomicUsize = AtomicUsize::new(0);
 	let dir: PathBuf = std::env::temp_dir().join(format!("smtp2tg-webhook-{}-{}",
 		std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -95,11 +94,6 @@ fn template_file_is_relative_to_config_and_requires_0600 () -> Result<()> {
 	"#, source_file.display());
 	let settings = config(&source)?;
 
-	fs::set_permissions(&template_path, fs::Permissions::from_mode(0o644)).stack()?;
-	ensure!(WebhookTransport::new(&settings, "discord").is_err(),
-		"template_file with 0644 must be rejected");
-
-	fs::set_permissions(&template_path, fs::Permissions::from_mode(0o600)).stack()?;
 	let transport = WebhookTransport::new(&settings, "discord")?;
 	let payload = transport.render(&message());
 	ensure_eq!(payload.get("content").and_then(JsonValue::as_str), Some("Hi {from}"));
