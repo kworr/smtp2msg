@@ -208,10 +208,10 @@ fn deliver_posts_rendered_json_with_user_agent () -> Result<()> {
 		String::from_utf8_lossy(&request).into_owned()
 	});
 
-	let transport = transport(&format!(r#"
+	let transport = transport(r#"
 		user_agent = "TestAgent/1"
-		template = '{{"content":"{{from}}: {{subject}}"}}'
-	"#))?;
+		template = '{"content":"{from}: {subject}"}'
+	"#)?;
 	let url = format!("http://{address}/hook");
 	smol::block_on(transport.deliver(&url, &message())).stack()?;
 	let request = capture.join().unwrap();
