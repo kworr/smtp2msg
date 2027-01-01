@@ -43,8 +43,9 @@ api_key = "replace-with-your-telegram-bot-token"
 # Optional; this is the default when omitted.
 api_gateway = "https://api.telegram.org"
 
-# Endpoints owned by the Telegram backend. Values may be TOML integers or
-# strings; negative ids are groups/channels. Keys must not contain `@`.
+# Endpoints owned by the Telegram backend. Chat ids must fit in a signed
+# 64-bit integer, written as TOML integers or decimal strings; negative ids
+# are groups/channels. Keys must not contain `@`.
 [telegram.access]
 admin = 12345678
 alerts = -10012345678

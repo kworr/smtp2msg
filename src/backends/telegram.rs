@@ -212,13 +212,18 @@ impl Backend for TelegramTransport {
 	}
 
 	fn decode_endpoint (&self, key: &str, value: config::Value) -> Result<String> {
-		match value.kind {
-			ValueKind::String(value) => Ok(value),
-			ValueKind::I64(value) => Ok(value.to_string()),
-			ValueKind::I128(value) => Ok(value.to_string()),
-			ValueKind::U64(value) => Ok(value.to_string()),
-			ValueKind::U128(value) => Ok(value.to_string()),
+		let id = match value.kind {
+			ValueKind::String(value) => value.parse::<i64>()
+				.with_context(|| format!("Telegram endpoint {key:?} is not an i64 chat id: {value:?}."))?,
+			ValueKind::I64(value) => value,
+			ValueKind::I128(value) => i64::try_from(value)
+				.with_context(|| format!("Telegram endpoint {key:?} does not fit into i64: {value}."))?,
+			ValueKind::U64(value) => i64::try_from(value)
+				.with_context(|| format!("Telegram endpoint {key:?} does not fit into i64: {value}."))?,
+			ValueKind::U128(value) => i64::try_from(value)
+				.with_context(|| format!("Telegram endpoint {key:?} does not fit into i64: {value}."))?,
 			kind => bail!("Telegram endpoint {key:?} must be a string or integer, got {kind}."),
-		}
+		};
+		Ok(id.to_string())
 	}
 }

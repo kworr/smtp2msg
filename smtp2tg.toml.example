@@ -68,7 +68,8 @@ api_key = "YOU_KNOW_WHERE_TO_GET_THIS"
 api_gateway = "https://api.telegram.org"
 
 # Endpoints for this backend: user ids are positive, group/channel ids are
-# negative. Chat ids may be TOML integers or strings. Keys must not contain `@`
-# (addressed mailboxes live in [access]).
+# negative. Chat ids must be 64-bit signed integers, written as TOML integers
+# or decimal strings. Keys must not contain `@` (addressed mailboxes live in
+# [access]).
 [telegram.access]
 arcade = -1002834928734

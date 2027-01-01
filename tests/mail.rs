@@ -161,6 +161,20 @@ fn wrong_server_config () -> Result<()> {
 		[telegram.access]
 		"fallback@example.com" = "-1"
 		"#,
+		// Telegram endpoint is not an i64 chat id
+		r#"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
+		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
+		[access]
+		fallback = "fallback@example.com"
+		[telegram.access]
+		fallback = "@channel"
+		"#,
 		// missing default recipient
 		r#"
 		source_file = "smtp2tg.toml"
