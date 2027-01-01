@@ -68,7 +68,7 @@ impl WebhookTransport {
 	}
 
 	/// Renders the configured template for a mail message.
-	pub fn render (&self, message: &MailMessage) -> JsonValue {
+	pub fn render (&self, message: &MailMessage) -> Result<JsonValue> {
 		let values = HashMap::from([
 			("from", message.from.clone()),
 			("subject", message.subject.clone().unwrap_or_default()),
@@ -111,7 +111,7 @@ impl Backend for WebhookTransport {
 	}
 
 	async fn deliver (&self, to: &str, message: &MailMessage) -> Result<()> {
-		self.post_json(to, self.render(message)).await
+		self.post_json(to, self.render(message)?).await
 	}
 
 	fn decode_endpoint (&self, key: &str, value: config::Value) -> Result<String> {
@@ -127,29 +127,50 @@ impl Backend for WebhookTransport {
 }
 
 /// Replaces `{placeholder}` references in JSON string values without
-/// re-expanding inserted text.
-fn render_value (value: &JsonValue, values: &HashMap<&str, String>) -> JsonValue {
+/// re-expanding inserted text. Placeholders may carry a hard character limit,
+/// e.g. `{body:4096}`; exceeding it is an error, not a truncation.
+fn render_value (value: &JsonValue, values: &HashMap<&str, String>) -> Result<JsonValue> {
 	match value {
-		JsonValue::String(text) => JsonValue::String(substitute(text, values)),
-		JsonValue::Array(items) => JsonValue::Array(items.iter()
+		JsonValue::String(text) => Ok(JsonValue::String(substitute(text, values)?)),
+		JsonValue::Array(items) => Ok(JsonValue::Array(items.iter()
 			.map(|item| render_value(item, values))
-			.collect()),
-		JsonValue::Object(object) => JsonValue::Object(object.iter()
-			.map(|(key, value)| (key.clone(), render_value(value, values)))
-			.collect::<Map<String, JsonValue>>()),
-		other => other.clone(),
+			.collect::<Result<Vec<_>>>()?)),
+		JsonValue::Object(object) => Ok(JsonValue::Object(object.iter()
+			.map(|(key, value)| Ok((key.clone(), render_value(value, values)?)))
+			.collect::<Result<Map<String, JsonValue>>>()?)),
+		other => Ok(other.clone()),
 	}
 }
 
-fn substitute (input: &str, values: &HashMap<&str, String>) -> String {
+fn substitute (input: &str, values: &HashMap<&str, String>) -> Result<String> {
 	let mut output = String::with_capacity(input.len());
 	let mut rest = input;
 	while let Some(start) = rest.find('{') {
 		output.push_str(&rest[..start]);
 		let after_open = &rest[start + 1..];
 		if let Some(end) = after_open.find('}') {
-			let name = &after_open[..end];
-			if let Some(value) = values.get(name) {
+			let spec = &after_open[..end];
+			let placeholder = match spec.split_once(':') {
+				Some((name, limit_text)) if values.contains_key(name) => {
+					let limit = limit_text.parse::<usize>()
+						.with_context(|| format!("Invalid character limit in template placeholder {{{spec}}}."))?;
+					if limit == 0 {
+						bail!("Template placeholder {{{spec}}} must have a positive character limit.");
+					}
+					Some((name, Some(limit)))
+				},
+				None if values.contains_key(spec) => Some((spec, None)),
+				_ => None,
+			};
+			if let Some((name, limit)) = placeholder
+				&& let Some(value) = values.get(name)
+			{
+				if let Some(limit) = limit {
+					let actual = value.chars().count();
+					if actual > limit {
+						bail!("Template placeholder {{{spec}}} exceeds its limit: {actual} characters, max {limit}.");
+					}
+				}
 				output.push_str(value);
 				rest = &after_open[end + 1..];
 				continue;
@@ -159,5 +180,5 @@ fn substitute (input: &str, values: &HashMap<&str, String>) -> String {
 		rest = after_open;
 	}
 	output.push_str(rest);
-	output
+	Ok(output)
 }

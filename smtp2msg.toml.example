@@ -78,28 +78,36 @@ api_gateway = "https://api.telegram.org"
 arcade = -1002834928734
 
 # ---------------------------------------------------------------------------
-# Webhook backend (example: Discord webhook)
+# Discord backend
 [discord]
-backend = "webhook"
+backend = "discord"
 
-# Optional User-Agent header; defaults to smtp2msg/<version>.
+# Optional username shown for webhook messages; defaults to `smtp2msg`.
+username = "smtp2msg"
+
+# Optional User-Agent header; defaults to DiscordBot (https://fs.b1t.name/smtp2msg, <version>).
 # Discord rejects requests without a proper User-Agent (Cloudflare 403).
 # format: DiscordBot ($url, $versionNumber)
 user_agent = "DiscordBot (https://fs.b1t.name/smtp2msg, 0.7.0)"
-
-# A webhook backend uses EITHER `template` (inline JSON string) OR
-# `template_file` (JSON on disk, relative to this config).
-# Never both, never neither.
-#
-# Template placeholders in JSON string values:
-#   {from} {subject} {thread} {body} {date} {date_iso}
-# `{body}` joins all text parts; `{date_iso}` is the RFC 3339 mail date.
-#
-# File example (see discord.example.json): author = From, title = Subject,
-# description = body, footer = Date. `content` is the notification text.
-template_file = "discord.example.json"
 
 # Endpoints: HTTP(S) webhook URLs. Redirects such as
 # `webmaster = "postmaster"` belong in [access] for readability.
 [discord.access]
 webhook = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+
+# ---------------------------------------------------------------------------
+# Generic webhook backend (for other JSON webhook providers)
+#
+# [webhook]
+# backend = "webhook"
+# user_agent = "smtp2msg/0.7.0"
+# A webhook backend uses EITHER `template` (inline JSON string) OR
+# `template_file` (JSON on disk, relative to this config). Never both.
+# Template placeholders in JSON string values:
+#   {from} {subject} {thread} {body} {date} {date_iso}
+# Add a hard limit like `{body:4096}`; overflow fails the delivery instead of
+# truncating or posting an invalid payload.
+# template = '{"content":"{from:256}: {subject:256}","text":"{body:4096}"}'
+#
+# [webhook.access]
+# hook = "https://example.com/hook"

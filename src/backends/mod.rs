@@ -1,5 +1,6 @@
 //! Backend registry and configuration loading.
 
+pub mod discord;
 pub mod telegram;
 pub mod webhook;
 
@@ -35,6 +36,7 @@ pub fn load (settings: &config::Config) -> Result<Vec<(String, Arc<dyn Backend>)
 		let backend: Arc<dyn Backend> = match backend_type.as_str() {
 			"telegram" => telegram::TelegramTransport::new(settings, &name)?,
 			"webhook" => webhook::WebhookTransport::new(settings, &name)?,
+			"discord" => discord::DiscordTransport::new(settings, &name)?,
 			other => bail!("[{source_file}] backend {name:?} uses unknown backend type {other:?}."),
 		};
 		backends.push((name, backend));

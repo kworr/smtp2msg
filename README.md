@@ -60,12 +60,36 @@ All recipient addresses are internally lowercased, so `UserName` equals `usernam
   holds endpoints interpreted by that backend (Telegram chat ids or webhook
   URLs). Keys across both share one namespace.
 - Every backend block is named by an arbitrary label and must contain a
-  `backend` field selecting its implementation: `"telegram"` or `"webhook"`.
+  `backend` field selecting its implementation: `"telegram"`, `"discord"` or
+  `"webhook"`.
 - Lookup tries the exact `user@domain` key, then the bare `user` key, then falls
   back to `default` for unknown names in an accepted domain.
 - Redirects are resolved at startup. A dangling redirect or a redirect to an
   unknown domain is a startup error.
 - `default` is a key or address resolved through the same routing table.
+
+### Discord backend
+- `backend = "discord"` POSTs a Discord embed to each webhook URL from
+  `[<label>.access]`. Endpoint values must be `http://` or `https://` URLs.
+- `username` is optional and defaults to `smtp2msg`; `user_agent` is optional
+  and defaults to `DiscordBot (https://fs.b1t.name/smtp2msg, <version>)`.
+- The message contains From as author, Subject/Thread as title, Date as
+  timestamp/footer, and the text body as embed description. `allowed_mentions`
+  parsing is disabled.
+- When the body does not fit Discord's 4096-character description limit, text
+  parts and mail attachments are uploaded as files via `multipart/form-data`
+  instead of being truncated. Field limits are validated the same way.
+
+```toml
+backends = ["telegram", "discord"]
+
+[discord]
+backend = "discord"
+user_agent = "DiscordBot (https://example.com/smtp2msg, 0.7.0)"
+
+[discord.access]
+webhook = "https://discord.com/api/v10/webhooks/000000000000000000/TOKEN"
+```
 
 ### Webhook backends
 - `backend = "webhook"` POSTs a JSON payload to each endpoint URL from
@@ -75,19 +99,22 @@ All recipient addresses are internally lowercased, so `UserName` equals `usernam
 - Placeholders in JSON string values: `{from}`, `{subject}`, `{thread}`,
   `{body}`, `{date}`, `{date_iso}`. `{body}` joins all text parts; inserted
   text is not re-expanded. `{date_iso}` is the RFC 3339 mail date.
+- Add a hard character limit as `{body:4096}` or `{subject:256}`. If the value
+  exceeds it, rendering fails before the POST with an error naming the
+  placeholder, actual size and limit; values are never truncated.
 - `user_agent` is optional and defaults to `smtp2msg/<version>`.
 - JSON posts only for now; attachments are not uploaded yet.
 
 ```toml
-backends = ["telegram", "discord"]
+backends = ["telegram", "hook"]
 
-[discord]
+[hook]
 backend = "webhook"
-user_agent = "DiscordBot (https://example.com/smtp2msg, 0.7.0)"
-template_file = "discord.example.json"
+user_agent = "smtp2msg/0.7.0"
+template = '{"content":"{from:256}: {subject:256}","text":"{body:4096}"}'
 
-[discord.access]
-webhook = "https://discord.com/api/v10/webhooks/000000000000000000/TOKEN"
+[hook.access]
+hook = "https://example.com/hook"
 ```
 
 ---

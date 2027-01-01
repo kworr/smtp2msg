@@ -66,7 +66,7 @@ fn inline_template_renders_placeholders_once () -> Result<()> {
 	let transport = transport(r#"
 		template = '{"content":"{from}: {subject}","body":"{body}","iso":"{date_iso}","keep":"{unknown}"}'
 	"#)?;
-	let payload = transport.render(&message());
+	let payload = transport.render(&message())?;
 	ensure_eq!(payload.get("content").and_then(JsonValue::as_str),
 		Some("sender@example.com: Hi {from}"));
 	ensure_eq!(payload.get("body").and_then(JsonValue::as_str),
@@ -95,9 +95,39 @@ fn template_file_is_relative_to_config () -> Result<()> {
 	let settings = config(&source)?;
 
 	let transport = WebhookTransport::new(&settings, "discord")?;
-	let payload = transport.render(&message());
+	let payload = transport.render(&message())?;
 	ensure_eq!(payload.get("content").and_then(JsonValue::as_str), Some("Hi {from}"));
 	fs::remove_dir_all(&dir).stack()?;
+	Ok(())
+}
+
+#[test]
+fn bounded_placeholders_count_characters_and_reject_overflow () -> Result<()> {
+	let mut message = message();
+	message.subject = Some("Привіт".into());
+	let fitting = transport(r#"
+		template = '{"subject":"{subject:6}"}'
+	"#)?;
+	let payload = fitting.render(&message)?;
+	ensure_eq!(payload.get("subject").and_then(JsonValue::as_str), Some("Привіт"));
+
+	let too_small = transport(r#"
+		template = '{"subject":"{subject:5}"}'
+	"#)?;
+	let error = too_small.render(&message).expect_err("overflow must fail");
+	let text = error.to_string();
+	ensure!(text.contains("subject:5"), "error must name the placeholder: {text}");
+	ensure!(text.contains("6 characters"), "error must report the actual size: {text}");
+	ensure!(text.contains("max 5"), "error must report the limit: {text}");
+	Ok(())
+}
+
+#[test]
+fn malformed_placeholder_limit_fails () -> Result<()> {
+	let zero = transport(r#"template = '{"body":"{body:0}"}'"#)?;
+	ensure!(zero.render(&message()).is_err(), "zero limit must fail");
+	let invalid = transport(r#"template = '{"body":"{body:abc}"}'"#)?;
+	ensure!(invalid.render(&message()).is_err(), "non-numeric limit must fail");
 	Ok(())
 }
 
