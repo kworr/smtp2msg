@@ -6,7 +6,10 @@ use std::{
 };
 
 use async_trait::async_trait;
-use stacked_errors::Result;
+use stacked_errors::{
+	Result,
+	StackableErr,
+};
 
 /// One file or text part carried by a [`MailMessage`].
 #[derive(Clone, Debug)]
@@ -38,4 +41,10 @@ pub trait Backend: Debug + Send + Sync {
 
 	/// Delivers a parsed message to an endpoint.
 	async fn deliver (&self, to: &str, message: &MailMessage) -> Result<()>;
+
+	/// Decodes one endpoint value from the backend's config block.
+	fn decode_endpoint (&self, key: &str, value: config::Value) -> Result<String> {
+		value.into_string()
+			.with_context(|| format!("Endpoint {key:?} must be a string."))
+	}
 }

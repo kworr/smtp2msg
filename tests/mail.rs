@@ -8,48 +8,63 @@ use stacked_errors::{
 	ensure_eq,
 };
 
-use tgbot::types::ChatPeerId;
-
-fn server (extra: &str) -> Result<MailServer> {
+fn parse_server (source: &str) -> Result<MailServer> {
 	MailServer::new(config::Config::builder()
-		.add_source(config::File::from_str(&format!(r#"
-			source_file = "smtp2tg.toml"
-			default = -1
-			api_key = "test-api-key"
-			api_gateway = "https://api.telegram.org"
-			fields = ["date", "from", "subject"]
-			domains = ["example.com", "telegram"]
-			backends = ["telegram"]
-			{extra}
-		"#), Toml))
+		.add_source(config::File::from_str(source, Toml))
 		.build()
 		.stack()?)
 }
 
+fn server (extra: &str) -> Result<MailServer> {
+	parse_server(&format!(r#"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = ["date", "from", "subject"]
+		domains = ["example.com", "telegram"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
+		api_gateway = "https://api.telegram.org"
+		{extra}
+	"#))
+}
+
+fn destination_values (server: &MailServer, address: &str) -> Result<Vec<String>> {
+	Ok(server.destinations(address)?
+		.into_iter()
+		.map(|endpoint| endpoint.value)
+		.collect())
+}
+
 #[test]
-fn get_id_properly_resolves_addresses () -> Result<()> {
+fn destinations_properly_resolves_addresses () -> Result<()> {
 	let server = server(r#"
 		[access]
+		fallback = "defaultbox@telegram"
 		root = "someone@telegram"
 		halp = "nobody"
 		help = "nobody"
 		[telegram.access]
+		defaultbox = "-1"
 		someone = "1"
 		nobody = "2"
+		numeric = 168949603
 	"#)?;
 	let cases = [
-		("someone@example.com", 1),	// bare fallback from an accepted domain
-		("someone@telegram", 1),	// explicit domain == backend label
-		("someone", 1),			// bare
-		("root", 1),			// root redirect: user@telegram -> someone
-		("help", 2),			// bare redirect to the bare endpoint nobody
-		("nobody@example.com", 2),	// bare fallback onto an endpoint
-		("SOMEONE@telegram", 1),	// uppercase local part
-		("someone@TELEGRAM", 1),	// uppercase domain
-		("stranger@example.com", -1),	// unknown name in an accepted domain -> default
+		("someone@example.com", "1"),	// bare fallback from an accepted domain
+		("someone@telegram", "1"),	// explicit domain == backend label
+		("someone", "1"),		// bare
+		("root", "1"),			// root redirect: user@telegram -> someone
+		("help", "2"),			// bare redirect to the bare endpoint nobody
+		("nobody@example.com", "2"),	// bare fallback onto an endpoint
+		("SOMEONE@telegram", "1"),	// uppercase local part
+		("someone@TELEGRAM", "1"),	// uppercase domain
+		("numeric@example.com", "168949603"),	// native TOML integer endpoint
+		("stranger@example.com", "-1"),	// unknown name in an accepted domain -> default
 	];
 	for (email, id) in cases {
-		ensure_eq!(server.get_id(email)?, ChatPeerId::from(id), format!("email [{email}] expected to return id [{id}]"));
+		ensure_eq!(destination_values(&server, email)?, vec![id.to_string()],
+			format!("email [{email}] expected to return id [{id}]"));
 	}
 	let cases = [
 		"someone@otherdomain.net",  // not accepted
@@ -58,87 +73,110 @@ fn get_id_properly_resolves_addresses () -> Result<()> {
 		"someone@example.com.evil",
 	];
 	for email in cases {
-		ensure!(server.get_id(email).is_err(), format!("this email should be rejected: {email}"));
+		ensure!(server.destinations(email).is_err(), format!("this email should be rejected: {email}"));
 	}
 	Ok(())
 }
 
 #[test]
 fn wrong_server_config () -> Result<()> {
-	let base = r#"
-		api_key = "test-api-key"
-		api_gateway = "https://api.telegram.org"
-		fields = ["date", "from", "subject"]
-	"#;
-	let configs = [
-		r#"
-		domains = []
-		[access]
-		root = "root@telegram"
-		[telegram.access]
-		root = "-1"
-		"#,
-		r#"
-		domains = ["example.com"]
-		[access]
-		root = "root@telegram"
-		[telegram.access]
-		root = "-1"
-		"#,	// root domain is neither accepted nor a backend — see below
-	];
-	let _ = (base, configs);
-
-	let ok = |extra: &str| server(&format!("{base}{extra}")).is_ok();
 	let configs = [
 		// no domains at all
 		r#"
-		domains = []
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
 		[access]
-		root = "root@telegram"
+		fallback = "fallback@example.com"
 		[telegram.access]
-		root = "-1"
+		fallback = "-1"
 		"#,
 		// no [access] table
 		r#"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
 		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
 		[telegram.access]
-		root = "-1"
+		fallback = "-1"
 		"#,
 		// missing api_key
 		r#"
-		api_key = "test-api-key"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
 		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_gateway = "https://api.telegram.org"
 		[access]
-		root = "root@telegram"
+		fallback = "fallback@example.com"
 		[telegram.access]
-		root = "-1"
+		fallback = "-1"
 		"#,
 		// redirect to a domain that is neither accepted nor a backend
 		r#"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
 		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
 		[access]
-		root = "root@nowhere"
+		fallback = "fallback@nowhere"
 		[telegram.access]
-		root = "-1"
+		fallback = "-1"
 		"#,
-		// redirect cycle
+		// redirect cycle (unresolved fixed point)
 		r#"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
 		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
 		[access]
-		root = "a@example.com"
-		a = "root@example.com"
+		fallback = "a@example.com"
+		a = "fallback@example.com"
 		"#,
 		// '@' key inside a backend block
 		r#"
+		source_file = "smtp2tg.toml"
+		default = "fallback"
+		fields = []
 		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
 		[access]
-		root = "root@example.com"
+		fallback = "fallback"
 		[telegram.access]
-		"root@example.com" = "-1"
+		"fallback@example.com" = "-1"
+		"#,
+		// missing default recipient
+		r#"
+		source_file = "smtp2tg.toml"
+		fields = []
+		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		api_key = "test-api-key"
+		[access]
+		fallback = "fallback@example.com"
+		[telegram.access]
+		fallback = "-1"
 		"#,
 	];
-	for extra in configs {
-		ensure!(!ok(extra), format!("this config shouldn't be valid:\n{extra}"));
+	for config in configs {
+		ensure!(parse_server(config).is_err(), format!("this config shouldn't be valid:\n{config}"));
 	}
 	Ok(())
 }

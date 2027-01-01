@@ -10,6 +10,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use config::ValueKind;
 use html_escape::encode_text;
 use regex::{
 	Regex,
@@ -207,6 +208,17 @@ impl Backend for TelegramTransport {
 			self.send_raw(to, &msg).await
 		} else {
 			self.send_group_raw(to, files, &msg).await
+		}
+	}
+
+	fn decode_endpoint (&self, key: &str, value: config::Value) -> Result<String> {
+		match value.kind {
+			ValueKind::String(value) => Ok(value),
+			ValueKind::I64(value) => Ok(value.to_string()),
+			ValueKind::I128(value) => Ok(value.to_string()),
+			ValueKind::U64(value) => Ok(value.to_string()),
+			ValueKind::U128(value) => Ok(value.to_string()),
+			kind => bail!("Telegram endpoint {key:?} must be a string or integer, got {kind}."),
 		}
 	}
 }

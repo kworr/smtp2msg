@@ -123,7 +123,7 @@ impl MailServer {
 		for (label, backend) in backends {
 			if let Ok(access) = settings.get_table(&format!("{label}.access")) {
 				for (key, value) in flat(access)? {
-					let targets = string_values(&key, value)?
+					let targets = endpoint_values(&key, value, backend.as_ref())?
 						.into_iter()
 						.map(|target| Entry::Target(target, backend.clone()))
 						.collect();
@@ -326,18 +326,26 @@ fn flat (table: HashMap<String, config::Value>) -> Result<HashMap<String, config
 	Ok(table)
 }
 
-/// Reads a string or an array of strings from one config value.
+/// Reads a string or an array of strings from one `[access]` value.
 fn string_values (key: &str, value: config::Value) -> Result<Vec<String>> {
 	match value.kind {
 		ValueKind::String(value) => Ok(vec![value]),
-		ValueKind::Array(items) => {
-			let mut result = Vec::with_capacity(items.len());
-			for item in items {
-				result.push(item.into_string()
-					.with_context(|| format!("Only strings are accepted in {key:?}."))?);
-			}
-			Ok(result)
-		},
-		kind => bail!("Field {key:?} does not accept {kind} values."),
+		ValueKind::Array(items) => items.into_iter()
+			.map(|item| item.into_string()
+				.with_context(|| format!("Only strings are accepted in {key:?}.")))
+			.collect(),
+		kind => bail!("Field {key:?} expects a string or array of strings, got {kind}."),
+	}
+}
+
+/// Decodes backend endpoint values, letting the backend own their format.
+fn endpoint_values (key: &str, value: config::Value, backend: &dyn Backend) -> Result<Vec<String>> {
+	if matches!(&value.kind, ValueKind::Array(_)) {
+		let ValueKind::Array(items) = value.kind else { unreachable!() };
+		items.into_iter()
+			.map(|item| backend.decode_endpoint(key, item))
+			.collect()
+	} else {
+		Ok(vec![backend.decode_endpoint(key, value)?])
 	}
 }
