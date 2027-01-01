@@ -17,7 +17,7 @@ impl TestDir {
 	fn new () -> Self {
 		static NEXT: AtomicUsize = AtomicUsize::new(0);
 		loop {
-			let path = std::env::temp_dir().join(format!("smtp2tg-cli-{}-{}",
+			let path = std::env::temp_dir().join(format!("smtp2msg-cli-{}-{}",
 				std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
 			match fs::create_dir(&path) {
 				Ok(()) => return Self(path),
@@ -34,7 +34,7 @@ impl TestDir {
 		fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 	}
 	fn spawn (&self, args: &[&str]) -> Process {
-		Process(Some(Command::new(env!("CARGO_BIN_EXE_smtp2tg"))
+		Process(Some(Command::new(env!("CARGO_BIN_EXE_smtp2msg"))
 			.current_dir(&self.0).args(args)
 			.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
 			.spawn().unwrap()))
@@ -97,8 +97,8 @@ fn help_succeeds_without_a_configuration_file () {
 		let output = dir.run(&[flag]);
 		assert!(output.status.success());
 		let help = String::from_utf8(output.stdout).unwrap();
-		for expected in ["SMTP-to-Telegram gateway", env!("CARGO_PKG_VERSION"),
-			"-c, --config", "[default: smtp2tg.toml]"] {
+		for expected in ["SMTP-to-message gateway", env!("CARGO_PKG_VERSION"),
+			"-c, --config", "[default: smtp2msg.toml]"] {
 			assert!(help.contains(expected), "Missing {expected:?} in help: {help}");
 		}
 	}
@@ -107,7 +107,7 @@ fn help_succeeds_without_a_configuration_file () {
 fn missing_default_and_explicit_configuration_paths_are_reported () {
 	let dir = TestDir::new();
 	for (args, path) in [
-		(vec![], "smtp2tg.toml"),
+		(vec![], "smtp2msg.toml"),
 		(vec!["-c", "missing file.toml"], "missing file.toml"),
 		(vec!["--config", "missing file.toml"], "missing file.toml"),
 	] {
@@ -132,7 +132,7 @@ fn insecure_permissions_are_rejected_before_parsing () {
 	// other read/write/execute, and owner execute.
 	for mode in [0o640, 0o620, 0o610, 0o604, 0o602, 0o601, 0o700] {
 		let dir = TestDir::new();
-		dir.config("smtp2tg.toml", "this is not valid TOML", mode);
+		dir.config("smtp2msg.toml", "this is not valid TOML", mode);
 		let output = dir.run(&[]);
 		let stderr = String::from_utf8_lossy(&output.stderr);
 		assert!(stderr.contains("Required: 0600"), "mode {mode:o}: {stderr}");
@@ -145,13 +145,13 @@ fn secure_malformed_config_reports_parse_context () {
 	let dir = TestDir::new();
 	// A spaces-containing path must be passed intact, and the selected file
 	// must take precedence over an insecure default configuration.
-	dir.config("smtp2tg.toml", "ignored", 0o644);
+	dir.config("smtp2msg.toml", "ignored", 0o644);
 	dir.config("selected config.toml", "api_key = [", 0o600);
 	for flag in ["-c", "--config"] {
 		let output = dir.run(&[flag, "selected config.toml"]);
 		let stderr = String::from_utf8_lossy(&output.stderr);
 		assert!(stderr.contains("selected config.toml"));
-		assert!(stderr.contains("smtp2tg.toml.example"));
+		assert!(stderr.contains("smtp2msg.toml.example"));
 		assert_error(output, "Failed to parse configuration file");
 	}
 }
@@ -164,7 +164,7 @@ fn required_settings_remain_required_after_applying_defaults () {
 		("default = 'root'\nbackends = ['telegram']\ndomains = ['example.com']\n[telegram]\nbackend = 'telegram'\napi_key = 'test-api-key'\n", "access"),
 	] {
 		let dir = TestDir::new();
-		dir.config("smtp2tg.toml", config, 0o600);
+		dir.config("smtp2msg.toml", config, 0o600);
 		let output = dir.run(&[]);
 		assert_error(output, expected);
 	}
@@ -191,7 +191,7 @@ fn smtp_reply (stream: &mut BufReader<TcpStream>) -> String {
 #[test]
 fn entry_point_serves_smtp_with_defaults_and_configuration_overrides () {
 	for (defaults, overrides, hostname, allowed, denied) in [
-		("", "", "smtp.2.tg", "localhost", "outside.invalid"),
+		("", "", "smtp2msg", "localhost", "outside.invalid"),
 		("domains = ['example.com']\n", "hostname = 'custom.smtp'\nfields = []\n",
 			"custom.smtp", "example.com", "localhost"),
 	] {
@@ -199,7 +199,7 @@ fn entry_point_serves_smtp_with_defaults_and_configuration_overrides () {
 		let dir = TestDir::new();
 		let reservation = TcpListener::bind("127.0.0.1:0").unwrap();
 		let address = reservation.local_addr().unwrap();
-		dir.config("smtp2tg.toml", &format!(
+		dir.config("smtp2msg.toml", &format!(
 			"default = 'root'\nlisten_on = '{address}'\nbackends = ['telegram']\n{defaults}{overrides}[telegram]\nbackend = 'telegram'\napi_key = 'test-api-key'\n[access]\n{route}"), 0o600);
 		drop(reservation);
 		let mut process = dir.spawn(&[]);

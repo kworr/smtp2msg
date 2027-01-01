@@ -1,4 +1,4 @@
-use smtp2tg::resolve::RE_DOMAIN;
+use smtp2msg::resolve::RE_DOMAIN;
 
 use stacked_errors::{
 	Result,

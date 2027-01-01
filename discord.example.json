@@ -1,5 +1,5 @@
 {
-  "username": "smtp2tg",
+  "username": "smtp2msg",
   "content": "{from}: {subject}",
   "allowed_mentions": { "parse": [] },
   "embeds": [

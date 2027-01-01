@@ -1,4 +1,4 @@
-# smtp2tg
+# smtp2msg
 
 SMTP gateway that receives mail, parses it, and routes it to configured backends.
 
@@ -7,7 +7,7 @@ SMTP gateway that receives mail, parses it, and routes it to configured backends
 | What | Value |
 |------|-------|
 | Language | Rust (edition 2024) |
-| Package | `smtp2tg` 0.7.0 |
+| Package | `smtp2msg` 0.7.0 |
 | Entry point | `src/main.rs` |
 | Library | `src/lib.rs` |
 | Build | `cargo build` |
@@ -48,7 +48,7 @@ pub trait Backend: Debug + Send + Sync {
 Global keys:
 
 - `listen_on` (default `127.0.0.1:1025`)
-- `hostname` (default `smtp.2.tg`)
+- `hostname` (default `smtp2msg`)
 - `fields` (default `["date", "from", "subject"]`)
 - `domains` (default `["localhost", <system hostname>]`)
 - `default` (required key or address resolved through the routing table)
@@ -60,7 +60,7 @@ Tables:
 - `[<label>]`: backend block; label is arbitrary, `backend` field selects `telegram` or `webhook`.
 - `[<label>.access]`: endpoints owned by that backend; keys must not contain `@`.
 - `[telegram]`: `api_key` required; `api_gateway` optional, defaults to `https://api.telegram.org`.
-- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config); `user_agent` optional, defaults to `smtp2tg/<version>`.
+- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config); `user_agent` optional, defaults to `smtp2msg/<version>`.
 
 Lookup for `user@domain`:
 

@@ -16,7 +16,7 @@ use std::{
 
 use config::FileFormat::Toml;
 use serde_json::Value as JsonValue;
-use smtp2tg::{
+use smtp2msg::{
 	backend::{
 		Backend,
 		MailMessage,
@@ -53,7 +53,7 @@ fn message () -> MailMessage {
 
 fn transport (extra: &str) -> Result<std::sync::Arc<WebhookTransport>> {
 	let settings = config(&format!(r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		[discord]
 		backend = "webhook"
 		{extra}
@@ -80,12 +80,12 @@ fn inline_template_renders_placeholders_once () -> Result<()> {
 #[test]
 fn template_file_is_relative_to_config () -> Result<()> {
 	static NEXT: AtomicUsize = AtomicUsize::new(0);
-	let dir: PathBuf = std::env::temp_dir().join(format!("smtp2tg-webhook-{}-{}",
+	let dir: PathBuf = std::env::temp_dir().join(format!("smtp2msg-webhook-{}-{}",
 		std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
 	fs::create_dir(&dir).stack()?;
 	let template_path = dir.join("payload.json");
 	fs::write(&template_path, r#"{"content":"{subject}"}"#).stack()?;
-	let source_file = dir.join("smtp2tg.toml");
+	let source_file = dir.join("smtp2msg.toml");
 	let source = format!(r#"
 		source_file = "{}"
 		[discord]
@@ -125,7 +125,7 @@ fn endpoints_must_be_http_urls () -> Result<()> {
 #[test]
 fn loader_dispatches_on_backend_field_for_arbitrary_labels () -> Result<()> {
 	let settings = config(r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "root"
 		fields = []
 		domains = ["example.com"]
@@ -138,13 +138,13 @@ fn loader_dispatches_on_backend_field_for_arbitrary_labels () -> Result<()> {
 		[discord.access]
 		hook = "https://example.com/hook"
 	"#)?;
-	let server = smtp2tg::mail::MailServer::new(settings)?;
+	let server = smtp2msg::mail::MailServer::new(settings)?;
 	let endpoints = server.destinations("stranger@example.com")?;
 	ensure_eq!(endpoints.len(), 1);
 	ensure_eq!(endpoints[0].value, "https://example.com/hook");
 
 	let mut missing_backend = config(r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "root"
 		fields = []
 		domains = ["example.com"]
@@ -156,10 +156,10 @@ fn loader_dispatches_on_backend_field_for_arbitrary_labels () -> Result<()> {
 		[discord.access]
 		hook = "https://example.com/hook"
 	"#)?;
-	ensure!(smtp2tg::mail::MailServer::new(missing_backend.clone()).is_err(),
+	ensure!(smtp2msg::mail::MailServer::new(missing_backend.clone()).is_err(),
 		"backend field must be required");
 	missing_backend = config(r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "root"
 		fields = []
 		domains = ["example.com"]
@@ -172,7 +172,7 @@ fn loader_dispatches_on_backend_field_for_arbitrary_labels () -> Result<()> {
 		[discord.access]
 		hook = "https://example.com/hook"
 	"#)?;
-	ensure!(smtp2tg::mail::MailServer::new(missing_backend).is_err(),
+	ensure!(smtp2msg::mail::MailServer::new(missing_backend).is_err(),
 		"unknown backend type must fail");
 	Ok(())
 }

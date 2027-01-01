@@ -14,7 +14,7 @@ use mailin_embedded::{
 		OK,
 	},
 };
-use smtp2tg::{
+use smtp2msg::{
 	backend::{
 		Backend,
 		MailMessage,
@@ -71,7 +71,7 @@ fn server () -> Result<MailServer> {
 	take_deliveries();
 	let settings = config::Config::builder()
 		.add_source(config::File::from_str(r#"
-			source_file = "smtp2tg.toml"
+			source_file = "smtp2msg.toml"
 			default = "root"
 			fields = []
 			domains = ["example.com", "telegram"]

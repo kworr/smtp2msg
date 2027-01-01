@@ -1,4 +1,4 @@
-use smtp2tg::mail::MailServer;
+use smtp2msg::mail::MailServer;
 
 use config::FileFormat::Toml;
 use stacked_errors::{
@@ -17,7 +17,7 @@ fn parse_server (source: &str) -> Result<MailServer> {
 
 fn server (extra: &str) -> Result<MailServer> {
 	parse_server(&format!(r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = ["date", "from", "subject"]
 		domains = ["example.com", "telegram"]
@@ -84,7 +84,7 @@ fn wrong_server_config () -> Result<()> {
 	let configs = [
 		// no domains at all
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		backends = ["telegram"]
@@ -98,7 +98,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// no [access] table
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		domains = ["example.com"]
@@ -111,7 +111,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// missing api_key
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		domains = ["example.com"]
@@ -126,7 +126,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// redirect to a domain that is neither accepted nor a backend
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		domains = ["example.com"]
@@ -141,7 +141,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// redirect cycle (unresolved fixed point)
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		domains = ["example.com"]
@@ -155,7 +155,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// '@' key inside a backend block
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		domains = ["example.com"]
@@ -170,7 +170,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// Telegram endpoint is not an i64 chat id
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		default = "fallback"
 		fields = []
 		domains = ["example.com"]
@@ -185,7 +185,7 @@ fn wrong_server_config () -> Result<()> {
 		"#,
 		// missing default recipient
 		r#"
-		source_file = "smtp2tg.toml"
+		source_file = "smtp2msg.toml"
 		fields = []
 		domains = ["example.com"]
 		backends = ["telegram"]

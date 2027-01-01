@@ -1,4 +1,4 @@
-use smtp2tg::backends::telegram::{
+use smtp2msg::backends::telegram::{
 	RE_CLOSING,
 	validate,
 };

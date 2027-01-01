@@ -1,6 +1,6 @@
 # vi:ft=toml:
 #
-# smtp2tg configuration example.
+# smtp2msg configuration example.
 #
 # How mail is routed:
 #   * `domains` lists the mail domains we ACCEPT. Anything else is rejected
@@ -36,7 +36,7 @@
 listen_on = "127.0.0.1:1025"
 
 # Default hostname to use when serving requests.
-hostname = "smtp.2.tg"
+hostname = "smtp2msg"
 
 # Which domains are accepted in addresses. Unqualified recipients such as
 # "somebody" fall back to the bare key and match configured domain addresses.
@@ -82,10 +82,10 @@ arcade = -1002834928734
 [discord]
 backend = "webhook"
 
-# Optional User-Agent header; defaults to smtp2tg/<version>.
+# Optional User-Agent header; defaults to smtp2msg/<version>.
 # Discord rejects requests without a proper User-Agent (Cloudflare 403).
 # format: DiscordBot ($url, $versionNumber)
-user_agent = "DiscordBot (https://fs.b1t.name/smtp2tg, 0.7.0)"
+user_agent = "DiscordBot (https://fs.b1t.name/smtp2msg, 0.7.0)"
 
 # A webhook backend uses EITHER `template` (inline JSON string) OR
 # `template_file` (JSON on disk, relative to this config).

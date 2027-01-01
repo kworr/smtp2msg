@@ -1,6 +1,7 @@
-//! Simple SMTP-to-Telegram gateway. Can parse email and send them as telegram
-//! messages to specified chats, generally you specify which email address is
-//! available in configuration, everything else is sent to default address.
+//! Simple SMTP-to-message gateway. Can parse email and send it as messages
+//! through configured backends (Telegram chats, webhooks); specify which
+//! email addresses are available in configuration, everything else goes to
+//! the default address.
 
 use std::{
 	net::TcpListener,
@@ -16,15 +17,15 @@ use stacked_errors::{
 	bail,
 };
 
-use smtp2tg::mail::MailServer;
+use smtp2msg::mail::MailServer;
 
-/// SMTP-to-Telegram gateway
+/// SMTP-to-message gateway
 #[derive(Parser, Debug)]
-#[command(name = "smtp2tg")]
-#[command(about = format!("SMTP-to-Telegram gateway v{}, (C) 2024 - 2026", env!("CARGO_PKG_VERSION")), long_about = None)]
+#[command(name = "smtp2msg")]
+#[command(about = format!("SMTP-to-message gateway v{}, (C) 2024 - 2026", env!("CARGO_PKG_VERSION")), long_about = None)]
 struct Args {
 	/// Set configuration file location
-	#[arg(short, long, default_value = "smtp2tg.toml")]
+	#[arg(short, long, default_value = "smtp2msg.toml")]
 	config: String,
 }
 
@@ -65,7 +66,7 @@ fn main () -> Result<()> {
 				.set_default("source_file", args.config.as_ref()).stack()?
 				
 				.set_default("fields", vec!["date", "from", "subject"]).stack()?
-				.set_default("hostname", "smtp.2.tg").stack()?
+				.set_default("hostname", "smtp2msg").stack()?
 				.set_default("listen_on", "127.0.0.1:1025").stack()?
 				.set_default("domains", vec!["localhost",
 					hostname::get().context("Failed to get current hostname")?
@@ -74,7 +75,7 @@ fn main () -> Result<()> {
 				.build()
 				.with_context(|| format!(
 					"Failed to parse configuration file: {config_file:?}\n\
-					Check syntax against smtp2tg.toml.example.\n\
+					Check syntax against smtp2msg.toml.example.\n\
 					Common issues: missing quotes, trailing commas in inline tables, or invalid types."
 				))?
 		};

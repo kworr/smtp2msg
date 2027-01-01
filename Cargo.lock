@@ -1801,7 +1801,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "smtp2tg"
+name = "smtp2msg"
 version = "0.7.0"
 dependencies = [
  "async-compat",

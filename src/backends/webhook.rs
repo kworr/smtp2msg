@@ -63,7 +63,7 @@ impl WebhookTransport {
 		let template: JsonValue = serde_json::from_str(&template_text)
 			.with_context(|| format!("[{source_file}] backend {label:?} template is not valid JSON."))?;
 		let user_agent = settings.get_string(&format!("{label}.user_agent"))
-			.unwrap_or_else(|_| format!("smtp2tg/{}", env!("CARGO_PKG_VERSION")));
+			.unwrap_or_else(|_| format!("smtp2msg/{}", env!("CARGO_PKG_VERSION")));
 		Ok(Arc::new(WebhookTransport { user_agent, template }))
 	}
 
