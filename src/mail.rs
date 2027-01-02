@@ -142,6 +142,9 @@ impl MailServer {
 		let default = resolver.lookup(&default_name).stack()?
 			.map(|endpoints| endpoints.to_vec())
 			.with_context(|| format!("[{source_file}] \"default\" points to unknown mailbox {default_name:?}.\n"))?;
+		if default.is_empty() {
+			bail!("[{source_file}] \"default\" must resolve to at least one endpoint: {default_name:?}.\n");
+		}
 
 		Ok(MailServer {
 			data: vec![],
@@ -330,10 +333,15 @@ fn flat (table: HashMap<String, config::Value>) -> Result<HashMap<String, config
 fn string_values (key: &str, value: config::Value) -> Result<Vec<String>> {
 	match value.kind {
 		ValueKind::String(value) => Ok(vec![value]),
-		ValueKind::Array(items) => items.into_iter()
-			.map(|item| item.into_string()
-				.with_context(|| format!("Only strings are accepted in {key:?}.")))
-			.collect(),
+		ValueKind::Array(items) => {
+			if items.is_empty() {
+				bail!("Field {key:?} must not be an empty array.");
+			}
+			items.into_iter()
+				.map(|item| item.into_string()
+					.with_context(|| format!("Only strings are accepted in {key:?}.")))
+				.collect()
+		},
 		kind => bail!("Field {key:?} expects a string or array of strings, got {kind}."),
 	}
 }
@@ -342,6 +350,9 @@ fn string_values (key: &str, value: config::Value) -> Result<Vec<String>> {
 fn endpoint_values (key: &str, value: config::Value, backend: &dyn Backend) -> Result<Vec<String>> {
 	if matches!(&value.kind, ValueKind::Array(_)) {
 		let ValueKind::Array(items) = value.kind else { unreachable!() };
+		if items.is_empty() {
+			bail!("Endpoint field {key:?} must not be an empty array.");
+		}
 		items.into_iter()
 			.map(|item| backend.decode_endpoint(key, item))
 			.collect()

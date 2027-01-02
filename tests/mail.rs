@@ -197,6 +197,34 @@ fn wrong_server_config () -> Result<()> {
 		[telegram.access]
 		fallback = "-1"
 		"#,
+		// empty redirect array
+		r#"
+		source_file = "smtp2msg.toml"
+		default = "fallback"
+		fields = []
+		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		backend = "telegram"
+		api_key = "test-api-key"
+		[access]
+		fallback = []
+		"#,
+		// empty endpoint array
+		r#"
+		source_file = "smtp2msg.toml"
+		default = "fallback"
+		fields = []
+		domains = ["example.com"]
+		backends = ["telegram"]
+		[telegram]
+		backend = "telegram"
+		api_key = "test-api-key"
+		[access]
+		fallback = "fallback@example.com"
+		[telegram.access]
+		fallback = []
+		"#,
 	];
 	for config in configs {
 		ensure!(parse_server(config).is_err(), format!("this config shouldn't be valid:\n{config}"));
