@@ -7,8 +7,8 @@
       "author": { "name": "{from:256}" },
       "title": "{subject:256}",
       "description": "{body:4096}",
-      "timestamp": "{date_iso:64}",
-      "footer": { "text": "{date:2048}" }
+      "timestamp": "{date_iso?:64}",
+      "footer": { "text": "{date?:2048}" }
     }
   ]
 }

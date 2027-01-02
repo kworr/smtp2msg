@@ -123,6 +123,27 @@ fn bounded_placeholders_count_characters_and_reject_overflow () -> Result<()> {
 }
 
 #[test]
+fn optional_empty_placeholders_omit_fields_and_empty_objects () -> Result<()> {
+	let transport = transport(r#"
+		template = '{"content":"{from}","timestamp":"{date_iso?:64}","footer":{"text":"{date?:2048}"},"marker":"x{date?}","tags":["{thread?}","{from}"]}'
+	"#)?;
+	let mut without_date = message();
+	without_date.date = None;
+	without_date.thread = None;
+	let payload = transport.render(&without_date)?;
+	ensure_eq!(payload.get("content").and_then(JsonValue::as_str), Some("sender@example.com"));
+	ensure!(payload.get("timestamp").is_none(), "empty optional timestamp must be omitted");
+	ensure!(payload.get("footer").is_none(), "empty nested optional object must be omitted");
+	ensure_eq!(payload.get("marker").and_then(JsonValue::as_str), Some("x"));
+	ensure_eq!(payload.get("tags").and_then(JsonValue::as_array).map(Vec::len), Some(1));
+
+	let payload = transport.render(&message())?;
+	ensure_eq!(payload.get("timestamp").and_then(JsonValue::as_str), Some("2024-01-01T12:00:00Z"));
+	ensure_eq!(payload["footer"]["text"].as_str(), Some("2024-01-01T12:00:00Z"));
+	Ok(())
+}
+
+#[test]
 fn malformed_placeholder_limit_fails () -> Result<()> {
 	let zero = transport(r#"template = '{"body":"{body:0}"}'"#)?;
 	ensure!(zero.render(&message()).is_err(), "zero limit must fail");

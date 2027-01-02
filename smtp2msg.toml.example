@@ -106,7 +106,8 @@ webhook = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXX
 # Template placeholders in JSON string values:
 #   {from} {subject} {thread} {body} {date} {date_iso}
 # Add a hard limit like `{body:4096}`; overflow fails the delivery instead of
-# truncating or posting an invalid payload.
+# truncating or posting an invalid payload. An optional placeholder like
+# `{date_iso?:64}` omits its JSON member/element when the value is empty.
 # template = '{"content":"{from:256}: {subject:256}","text":"{body:4096}"}'
 #
 # [webhook.access]

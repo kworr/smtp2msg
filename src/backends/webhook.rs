@@ -77,7 +77,15 @@ impl WebhookTransport {
 			("date", message.date.clone().unwrap_or_default()),
 			("date_iso", message.date.clone().unwrap_or_default()),
 		]);
-		render_value(&self.template, &values)
+		match render_value(&self.template, &values)? {
+			Some(value) => Ok(value),
+			None => Ok(match &self.template {
+				JsonValue::Object(_) => JsonValue::Object(Map::new()),
+				JsonValue::Array(_) => JsonValue::Array(Vec::new()),
+				JsonValue::String(_) => JsonValue::String(String::new()),
+				other => other.clone(),
+			}),
+		}
 	}
 
 	fn debug_payload (msg: &str) -> JsonValue {
@@ -128,41 +136,61 @@ impl Backend for WebhookTransport {
 
 /// Replaces `{placeholder}` references in JSON string values without
 /// re-expanding inserted text. Placeholders may carry a hard character limit,
-/// e.g. `{body:4096}`; exceeding it is an error, not a truncation.
-fn render_value (value: &JsonValue, values: &HashMap<&str, String>) -> Result<JsonValue> {
+/// e.g. `{body:4096}`; exceeding it is an error, not a truncation. An optional
+/// placeholder (`{date_iso?:64}`) renders as empty and omits the containing JSON
+/// member or array element when its value is empty; objects and arrays left
+/// with no remaining members are omitted as well.
+fn render_value (value: &JsonValue, values: &HashMap<&str, String>) -> Result<Option<JsonValue>> {
 	match value {
-		JsonValue::String(text) => Ok(JsonValue::String(substitute(text, values)?)),
-		JsonValue::Array(items) => Ok(JsonValue::Array(items.iter()
-			.map(|item| render_value(item, values))
-			.collect::<Result<Vec<_>>>()?)),
-		JsonValue::Object(object) => Ok(JsonValue::Object(object.iter()
-			.map(|(key, value)| Ok((key.clone(), render_value(value, values)?)))
-			.collect::<Result<Map<String, JsonValue>>>()?)),
-		other => Ok(other.clone()),
+		JsonValue::String(text) => {
+			let rendered = substitute(text, values)?;
+			Ok(if rendered.omit { None } else { Some(JsonValue::String(rendered.text)) })
+		},
+		JsonValue::Array(items) => {
+			let mut rendered = Vec::with_capacity(items.len());
+			for item in items {
+				if let Some(item) = render_value(item, values)? {
+					rendered.push(item);
+				}
+			}
+			if !items.is_empty() && rendered.is_empty() {
+				Ok(None)
+			} else {
+				Ok(Some(JsonValue::Array(rendered)))
+			}
+		},
+		JsonValue::Object(object) => {
+			let mut rendered = Map::new();
+			for (key, value) in object {
+				if let Some(value) = render_value(value, values)? {
+					rendered.insert(key.clone(), value);
+				}
+			}
+			if !object.is_empty() && rendered.is_empty() {
+				Ok(None)
+			} else {
+				Ok(Some(JsonValue::Object(rendered)))
+			}
+		},
+		other => Ok(Some(other.clone())),
 	}
 }
 
-fn substitute (input: &str, values: &HashMap<&str, String>) -> Result<String> {
+struct Substitution {
+	text: String,
+	omit: bool,
+}
+
+fn substitute (input: &str, values: &HashMap<&str, String>) -> Result<Substitution> {
 	let mut output = String::with_capacity(input.len());
 	let mut rest = input;
+	let mut had_optional = false;
 	while let Some(start) = rest.find('{') {
 		output.push_str(&rest[..start]);
 		let after_open = &rest[start + 1..];
 		if let Some(end) = after_open.find('}') {
 			let spec = &after_open[..end];
-			let placeholder = match spec.split_once(':') {
-				Some((name, limit_text)) if values.contains_key(name) => {
-					let limit = limit_text.parse::<usize>()
-						.with_context(|| format!("Invalid character limit in template placeholder {{{spec}}}."))?;
-					if limit == 0 {
-						bail!("Template placeholder {{{spec}}} must have a positive character limit.");
-					}
-					Some((name, Some(limit)))
-				},
-				None if values.contains_key(spec) => Some((spec, None)),
-				_ => None,
-			};
-			if let Some((name, limit)) = placeholder
+			if let Some((name, limit, optional)) = parse_placeholder(spec, values)?
 				&& let Some(value) = values.get(name)
 			{
 				if let Some(limit) = limit {
@@ -170,6 +198,9 @@ fn substitute (input: &str, values: &HashMap<&str, String>) -> Result<String> {
 					if actual > limit {
 						bail!("Template placeholder {{{spec}}} exceeds its limit: {actual} characters, max {limit}.");
 					}
+				}
+				if optional {
+					had_optional = true;
 				}
 				output.push_str(value);
 				rest = &after_open[end + 1..];
@@ -180,5 +211,43 @@ fn substitute (input: &str, values: &HashMap<&str, String>) -> Result<String> {
 		rest = after_open;
 	}
 	output.push_str(rest);
-	Ok(output)
+	Ok(Substitution {
+		omit: had_optional && output.is_empty(),
+		text: output,
+	})
+}
+
+fn parse_placeholder<'a> (spec: &'a str, values: &HashMap<&str, String>)
+	-> Result<Option<(&'a str, Option<usize>, bool)>>
+{
+	let (raw_name, raw_limit) = match spec.split_once(':') {
+		Some((name, limit)) => (name, Some(limit)),
+		None => (spec, None),
+	};
+	let (name, optional_name) = match raw_name.strip_suffix('?') {
+		Some(name) => (name, true),
+		None => (raw_name, false),
+	};
+	let (limit_text, optional_limit) = match raw_limit {
+		Some(limit) => match limit.strip_suffix('?') {
+			Some(limit) => (Some(limit), true),
+			None => (Some(limit), false),
+		},
+		None => (None, false),
+	};
+	if !values.contains_key(name) {
+		return Ok(None);
+	}
+	let limit = match limit_text {
+		Some(limit_text) => {
+			let limit = limit_text.parse::<usize>()
+				.with_context(|| format!("Invalid character limit in template placeholder {{{spec}}}."))?;
+			if limit == 0 {
+				bail!("Template placeholder {{{spec}}} must have a positive character limit.");
+			}
+			Some(limit)
+		},
+		None => None,
+	};
+	Ok(Some((name, limit, optional_name || optional_limit)))
 }

@@ -102,6 +102,7 @@ Validation at startup:
 - Endpoint values must be `http://` or `https://` URLs.
 - Templates are JSON with placeholders in string values: `{from}`, `{subject}`, `{thread}`, `{body}` (all text parts joined with `\n\n`), `{date}`, `{date_iso}` (both the RFC 3339 mail date). Substitution is single-pass, so inserted text is not re-expanded and unknown placeholders stay literal.
 - A placeholder may carry a hard character limit (`{body:4096}`, `{subject:256}`), counted in Unicode chars. Overflow or an invalid limit fails rendering before the POST with an error; values are never truncated.
+- An optional placeholder (`{date_iso?:64}`) omits its JSON object member or array element when the value is empty; objects/arrays left empty are omitted from their parent too. `discord.example.json` uses this for `timestamp` and nested `footer.text`.
 - Delivery POSTs serialized JSON with `Content-Type: application/json` and the configured `User-Agent` through `ureq` inside `smol::unblock`.
 - `debug` POSTs `{"content": msg, "allowed_mentions": {"parse": []}}`.
 - Attachments are not uploaded by the webhook backend yet; only JSON payloads are posted.

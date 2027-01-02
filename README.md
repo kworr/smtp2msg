@@ -102,6 +102,9 @@ webhook = "https://discord.com/api/v10/webhooks/000000000000000000/TOKEN"
 - Add a hard character limit as `{body:4096}` or `{subject:256}`. If the value
   exceeds it, rendering fails before the POST with an error naming the
   placeholder, actual size and limit; values are never truncated.
+- Add `?` (`{date_iso?:64}`) to make a placeholder optional. When its value is
+  empty, the containing JSON object member or array element is omitted; an
+  object or array that becomes empty is omitted from its parent too.
 - `user_agent` is optional and defaults to `smtp2msg/<version>`.
 - JSON posts only for now; attachments are not uploaded yet.
 
