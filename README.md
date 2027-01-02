@@ -36,7 +36,6 @@ backends = ["telegram"]
 # Redirects: mail-shaped values point to another mailbox or address.
 [access]
 root = "admin@telegram"
-alerts = "alerts@telegram"
 
 [telegram]
 backend = "telegram"
