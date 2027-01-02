@@ -3,6 +3,7 @@
 use std::{
 	fmt::Debug,
 	io::Cursor,
+	time::Duration,
 };
 
 use async_trait::async_trait;
@@ -10,6 +11,17 @@ use stacked_errors::{
 	Result,
 	StackableErr,
 };
+
+/// Overall deadline for backend HTTP requests, from DNS lookup to response body.
+pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Creates a `ureq` agent with the shared backend HTTP deadline.
+pub fn http_agent () -> ureq::Agent {
+	ureq::Agent::config_builder()
+		.timeout_global(Some(HTTP_TIMEOUT))
+		.build()
+		.into()
+}
 
 /// One file or text part carried by a [`MailMessage`].
 #[derive(Clone, Debug)]

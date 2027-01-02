@@ -21,6 +21,7 @@ use stacked_errors::{
 use crate::backend::{
 	Backend,
 	MailMessage,
+	http_agent,
 };
 
 #[derive(Debug)]
@@ -101,7 +102,7 @@ impl WebhookTransport {
 		let url = url.to_owned();
 		let user_agent = self.user_agent.clone();
 		smol::unblock(move || -> Result<()> {
-			ureq::post(&url)
+			http_agent().post(&url)
 				.header("User-Agent", user_agent.as_str())
 				.header("Content-Type", "application/json")
 				.send(body)

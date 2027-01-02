@@ -27,6 +27,7 @@ use crate::backend::{
 	Attachment,
 	Backend,
 	MailMessage,
+	http_agent,
 };
 
 const CONTENT_MAX: usize = 2000;
@@ -183,7 +184,7 @@ impl DiscordTransport {
 		let url = url.to_owned();
 		let user_agent = self.user_agent.clone();
 		smol::unblock(move || -> Result<()> {
-			ureq::post(&url)
+			http_agent().post(&url)
 				.header("User-Agent", user_agent.as_str())
 				.header("Content-Type", "application/json")
 				.send(body)
@@ -213,7 +214,7 @@ impl DiscordTransport {
 					.stack()?;
 				form = form.part(field_names[index].as_str(), part);
 			}
-			ureq::post(&url)
+			http_agent().post(&url)
 				.header("User-Agent", user_agent.as_str())
 				.send(form)
 				.stack()
