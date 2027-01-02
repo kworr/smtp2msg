@@ -7,7 +7,6 @@ use std::{
 };
 
 use async_trait::async_trait;
-use config::ValueKind;
 use serde_json::{
 	Map,
 	Value as JsonValue,
@@ -21,6 +20,7 @@ use stacked_errors::{
 use crate::backend::{
 	Backend,
 	MailMessage,
+	decode_http_endpoint,
 	http_agent,
 };
 
@@ -106,14 +106,7 @@ impl Backend for WebhookTransport {
 	}
 
 	fn decode_endpoint (&self, key: &str, value: config::Value) -> Result<String> {
-		let url = match value.kind {
-			ValueKind::String(url) => url,
-			kind => bail!("Webhook endpoint {key:?} must be a string URL, got {kind}."),
-		};
-		if !(url.starts_with("http://") || url.starts_with("https://")) {
-			bail!("Webhook endpoint {key:?} must be an HTTP(S) URL: {url:?}.");
-		}
-		Ok(url)
+		decode_http_endpoint("Webhook", key, value)
 	}
 }
 

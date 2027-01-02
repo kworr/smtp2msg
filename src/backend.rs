@@ -7,9 +7,11 @@ use std::{
 };
 
 use async_trait::async_trait;
+use config::ValueKind;
 use stacked_errors::{
 	Result,
 	StackableErr,
+	bail,
 };
 
 /// Overall deadline for backend HTTP requests, from DNS lookup to response body.
@@ -21,6 +23,23 @@ pub fn http_agent () -> ureq::Agent {
 		.timeout_global(Some(HTTP_TIMEOUT))
 		.build()
 		.into()
+}
+
+/// Validates and returns an HTTP(S) endpoint URL from the backend's config block.
+pub fn decode_http_endpoint (backend: &str, key: &str, value: config::Value) -> Result<String> {
+	let url = match value.kind {
+		ValueKind::String(url) => url,
+		kind => bail!("{backend} endpoint {key:?} must be a string URL, got {kind}."),
+	};
+	let uri: ureq::http::Uri = url.parse()
+		.with_context(|| format!("{backend} endpoint {key:?} must be a valid HTTP(S) URL: {url:?}."))?;
+	if !matches!(uri.scheme_str(), Some("http" | "https")) {
+		bail!("{backend} endpoint {key:?} must be an HTTP(S) URL: {url:?}.");
+	}
+	if !matches!(uri.host(), Some(host) if !host.is_empty()) {
+		bail!("{backend} endpoint {key:?} must have a host: {url:?}.");
+	}
+	Ok(url)
 }
 
 /// One file or text part carried by a [`MailMessage`].

@@ -247,6 +247,11 @@ fn endpoints_must_be_http_urls () -> Result<()> {
 	let uri = transport.decode_endpoint("hook", config::Value::from("https://example.com/hook"))?;
 	ensure_eq!(uri, "https://example.com/hook");
 	ensure!(transport.decode_endpoint("hook", config::Value::from("not-a-url")).is_err());
+	ensure!(transport.decode_endpoint("hook", config::Value::from("http://")).is_err());
+	ensure!(transport.decode_endpoint("hook", config::Value::from("https://")).is_err());
+	ensure!(transport.decode_endpoint("hook", config::Value::from("http:///path")).is_err());
+	ensure!(transport.decode_endpoint("hook", config::Value::from("http://:80/hook")).is_err());
+	ensure!(transport.decode_endpoint("hook", config::Value::from("ftp://example.com/hook")).is_err());
 	ensure!(transport.decode_endpoint("hook", config::Value::from(42)).is_err());
 	Ok(())
 }
