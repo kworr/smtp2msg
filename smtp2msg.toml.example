@@ -1,0 +1,118 @@
+# vi:ft=toml:
+#
+# smtp2msg configuration example.
+#
+# How mail is routed:
+#   * `domains` lists the mail domains we ACCEPT. Anything else is rejected
+#     at the SMTP conversation (NO_MAILBOX).
+#   * `backends` lists backend block labels in priority order. Labels are
+#     arbitrary; every backend block must declare its implementation with the
+#     required `backend` field ("telegram" or "webhook"). Labels may coincide
+#     with a mail domain and should be listed in `domains` if addresses are
+#     written with them after `@`.
+#   * `[<backend>.access]` holds endpoints owned by that backend (for Telegram:
+#     chat ids; for webhook: HTTP(S) URLs). Endpoint values must not be
+#     mail-shaped: use chat ids or URLs, never a bare `name@domain` string.
+#   * `[access]` holds redirects to other mailboxes/addresses. Keys in `[access]`
+#     and in every `[<backend>.access]` share one key space.
+#
+# Lookup for a recipient address `user@domain`:
+#   1. exact `user@domain` key
+#   2. bare `user` key
+#   3. unknown name in an accepted domain -> the `default` destination
+#   4. domain not listed in `domains` -> rejected
+#
+# Redirects may chain (`postmaster = "arcade@example.com"`, exact key absent,
+# bare `arcade` exists -> use it). Everything is resolved at startup; dangling
+# redirects and redirects to unknown domains are startup errors.
+#
+# `default` is a key or address resolved through the same routing table. It
+# receives mail for unknown names in accepted domains and backend diagnostics.
+
+# ---------------------------------------------------------------------------
+# Global settings
+#
+# Where to listen on. Default is 127.0.0.1:1025.
+listen_on = "127.0.0.1:1025"
+
+# Default hostname to use when serving requests.
+hostname = "smtp2msg"
+
+# Which domains are accepted in addresses. Unqualified recipients such as
+# "somebody" fall back to the bare key and match configured domain addresses.
+domains = [ "localhost", "example.com", "telegram" ]
+
+# Which fields to show in the message header.
+fields = [ "date", "from", "subject" ]
+
+# Destination for unknown recipients and diagnostics.
+default = "root"
+
+# Priority order of backend blocks. Must be non-empty.
+backends = [ "telegram", "discord" ]
+
+# ---------------------------------------------------------------------------
+# Redirects.
+[access]
+root = "arcade@telegram"
+postmaster = "arcade@example.com"
+abuse = "arcade@telegram"
+
+# ---------------------------------------------------------------------------
+# Telegram backend
+[telegram]
+backend = "telegram"
+
+# Telegram bot API key.
+api_key = "YOU_KNOW_WHERE_TO_GET_THIS"
+
+# Telegram API gateway (when you are running your own). No trailing slash.
+# Optional; defaults to https://api.telegram.org.
+api_gateway = "https://api.telegram.org"
+
+# Endpoints for this backend: user ids are positive, group/channel ids are
+# negative. Chat ids must be 64-bit signed integers, written as TOML integers
+# or decimal strings. Keys must not contain `@` (addressed mailboxes live in
+# [access]).
+[telegram.access]
+arcade = -1002834928734
+
+# ---------------------------------------------------------------------------
+# Discord backend
+[discord]
+backend = "discord"
+
+# Optional username shown for webhook messages; defaults to `smtp2msg`.
+username = "smtp2msg"
+
+# Optional User-Agent header; defaults to DiscordBot (https://fs.b1t.name/smtp2msg, <version>).
+# Discord rejects requests without a proper User-Agent (Cloudflare 403).
+# format: DiscordBot ($url, $versionNumber)
+user_agent = "DiscordBot (https://fs.b1t.name/smtp2msg, 0.7.0)"
+
+# Endpoints: HTTP(S) webhook URLs. Redirects such as
+# `webmaster = "postmaster"` belong in [access] for readability.
+[discord.access]
+webhook = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+
+# ---------------------------------------------------------------------------
+# Generic webhook backend (for other JSON webhook providers)
+#
+# [webhook]
+# backend = "webhook"
+# user_agent = "smtp2msg/0.7.0"
+# A webhook backend uses EITHER `template` (inline JSON string) OR
+# `template_file` (JSON on disk, relative to this config). Never both.
+# Optional `debug_template` / `debug_template_file` (same rules) render
+# diagnostics; without them diagnostics use the delivery template.
+# Diagnostic placeholders: {body} diagnostic text, {from} "smtp2msg",
+# {subject} "smtp2msg diagnostic"; others empty.
+# Template placeholders in JSON string values:
+#   {from} {subject} {thread} {body} {date} {date_iso}
+# Add a hard limit like `{body:4096}`; overflow fails the delivery instead of
+# truncating or posting an invalid payload. An optional placeholder like
+# `{date_iso?:64}` omits its JSON member/element when the value is empty.
+# template = '{"content":"{from:256}: {subject:256}","text":"{body:4096}"}'
+#
+# [webhook.access]
+# hook = "https://example.com/hook"

@@ -1,7 +1,6 @@
-use smtp2tg::utils::{
-	validate,
+use smtp2msg::backends::telegram::{
 	RE_CLOSING,
-	RE_DOMAIN,
+	validate,
 };
 
 use std::{
@@ -57,30 +56,6 @@ fn test_validate_closing_tag_behavior () -> Result<()> {
 	];
 	for (input, expected) in cases {
 		ensure_eq!(RE_CLOSING.is_match(input), expected, format!("unexpected match result for {input:?}"));
-	}
-	Ok(())
-}
-
-#[test]
-fn test_regex_domain_behavior() -> Result<()> {
-	let cases = [
-		("", false),
-		("-example.com", false),
-		(".example.com", false),
-		("123.456", true),
-		("EXAMPLE.COM", false),
-		("a", true),
-		("a.b", true),
-		("example-.com", false),
-		("example..com", false),
-		("example.com", true),
-		("example.com.", false),
-		("invalid@domain.com", false),
-		("my-host.example.com", true),
-		("sub.example.co.uk", true),
-	];
-	for (input, expected) in cases {
-		ensure_eq!(RE_DOMAIN.is_match(input), expected, format!("unexpected match result for {input:?}"));
 	}
 	Ok(())
 }

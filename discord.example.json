@@ -1,0 +1,14 @@
+{
+  "username": "smtp2msg",
+  "content": "{from:256}: {subject:256}",
+  "allowed_mentions": { "parse": [] },
+  "embeds": [
+    {
+      "author": { "name": "{from:256}" },
+      "title": "{subject:256}",
+      "description": "{body:4096}",
+      "timestamp": "{date_iso?:64}",
+      "footer": { "text": "{date?:2048}" }
+    }
+  ]
+}
