@@ -95,6 +95,11 @@ webhook = "https://discord.com/api/v10/webhooks/000000000000000000/TOKEN"
   `[<label>.access]`. Endpoint values must be `http://` or `https://` URLs.
 - Set exactly one of `template` (inline JSON string) or `template_file` (JSON
   file relative to the config file).
+- Diagnostics use `debug_template` or `debug_template_file` (same rules and
+  placeholders) when configured; otherwise they render through the delivery
+  template. Diagnostic values: `{body}` is the diagnostic text, `{from}` is
+  `smtp2msg`, `{subject}` is `smtp2msg diagnostic`, and the other placeholders
+  are empty.
 - Placeholders in JSON string values: `{from}`, `{subject}`, `{thread}`,
   `{body}`, `{date}`, `{date_iso}`. `{body}` joins all text parts; inserted
   text is not re-expanded. `{date_iso}` is the RFC 3339 mail date.

@@ -103,6 +103,10 @@ webhook = "https://discord.com/api/v10/webhooks/000000000000000000/XXXXXXXXXXXXX
 # user_agent = "smtp2msg/0.7.0"
 # A webhook backend uses EITHER `template` (inline JSON string) OR
 # `template_file` (JSON on disk, relative to this config). Never both.
+# Optional `debug_template` / `debug_template_file` (same rules) render
+# diagnostics; without them diagnostics use the delivery template.
+# Diagnostic placeholders: {body} diagnostic text, {from} "smtp2msg",
+# {subject} "smtp2msg diagnostic"; others empty.
 # Template placeholders in JSON string values:
 #   {from} {subject} {thread} {body} {date} {date_iso}
 # Add a hard limit like `{body:4096}`; overflow fails the delivery instead of

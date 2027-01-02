@@ -85,12 +85,15 @@ fn template_file_is_relative_to_config () -> Result<()> {
 	fs::create_dir(&dir).stack()?;
 	let template_path = dir.join("payload.json");
 	fs::write(&template_path, r#"{"content":"{subject}"}"#).stack()?;
+	let debug_path = dir.join("debug.json");
+	fs::write(&debug_path, r#"{"text":"{body}"}"#).stack()?;
 	let source_file = dir.join("smtp2msg.toml");
 	let source = format!(r#"
 		source_file = "{}"
 		[discord]
 		backend = "webhook"
 		template_file = "payload.json"
+		debug_template_file = "debug.json"
 	"#, source_file.display());
 	let settings = config(&source)?;
 
@@ -164,6 +167,81 @@ fn template_and_template_file_are_mutually_exclusive () -> Result<()> {
 }
 
 #[test]
+fn debug_template_must_be_valid_and_unambiguous () -> Result<()> {
+	ensure!(transport(r#"
+		template = '{}'
+		debug_template = '{}'
+		debug_template_file = "payload.json"
+	"#).is_err(), "both debug templates must fail");
+	ensure!(transport(r#"
+		template = '{}'
+		debug_template = "not json"
+	"#).is_err(), "invalid JSON debug template must fail");
+	ensure!(transport(r#"
+		template = '{}'
+		debug_template_file = "missing-debug-template.json"
+	"#).is_err(), "missing debug template file must fail");
+	Ok(())
+}
+
+fn capture_post () -> Result<(String, thread::JoinHandle<String>)> {
+	let listener = TcpListener::bind("127.0.0.1:0").stack()?;
+	let address = listener.local_addr().stack()?;
+	let capture = thread::spawn(move || {
+		let (mut stream, _) = listener.accept().unwrap();
+		stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+		let mut request = Vec::new();
+		let mut buffer = [0_u8; 4096];
+		loop {
+			let read = stream.read(&mut buffer).unwrap();
+			if read == 0 {
+				break;
+			}
+			request.extend_from_slice(&buffer[..read]);
+			if let Some(head_end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+				let headers = String::from_utf8_lossy(&request[..head_end]);
+				let content_length = headers.lines()
+					.find_map(|line| line.strip_prefix("Content-Length: ")
+						.or_else(|| line.strip_prefix("content-length: ")))
+					.and_then(|value| value.trim().parse::<usize>().ok())
+					.unwrap_or(0);
+				if request.len() >= head_end + 4 + content_length {
+					break;
+				}
+			}
+		}
+		stream.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+		String::from_utf8_lossy(&request).into_owned()
+	});
+	Ok((format!("http://{address}/hook"), capture))
+}
+
+#[test]
+fn debug_uses_debug_template_or_delivery_template () -> Result<()> {
+	let (url, capture) = capture_post()?;
+	let with_debug = transport(r#"
+		template = '{"text":"{body}"}'
+		debug_template = '{"alert":"{body}","source":"{from}","topic":"{subject}"}'
+	"#)?;
+	smol::block_on(with_debug.debug(&url, "delivery failed")).stack()?;
+	let request = capture.join().unwrap();
+	let body = request.split("\r\n\r\n").nth(1).unwrap_or("");
+	let payload: JsonValue = serde_json::from_str(body).stack()?;
+	ensure_eq!(payload.get("alert").and_then(JsonValue::as_str), Some("delivery failed"));
+	ensure_eq!(payload.get("source").and_then(JsonValue::as_str), Some("smtp2msg"));
+	ensure_eq!(payload.get("topic").and_then(JsonValue::as_str), Some("smtp2msg diagnostic"));
+
+	let (url, capture) = capture_post()?;
+	let fallback = transport(r#"template = '{"text":"{body}"}'"#)?;
+	smol::block_on(fallback.debug(&url, "delivery failed")).stack()?;
+	let request = capture.join().unwrap();
+	let body = request.split("\r\n\r\n").nth(1).unwrap_or("");
+	let payload: JsonValue = serde_json::from_str(body).stack()?;
+	ensure_eq!(payload.get("text").and_then(JsonValue::as_str), Some("delivery failed"));
+	Ok(())
+}
+
+#[test]
 fn endpoints_must_be_http_urls () -> Result<()> {
 	let transport = transport(r#"template = "{}""#)?;
 	let uri = transport.decode_endpoint("hook", config::Value::from("https://example.com/hook"))?;
@@ -230,40 +308,11 @@ fn loader_dispatches_on_backend_field_for_arbitrary_labels () -> Result<()> {
 
 #[test]
 fn deliver_posts_rendered_json_with_user_agent () -> Result<()> {
-	let listener = TcpListener::bind("127.0.0.1:0").stack()?;
-	let address = listener.local_addr().stack()?;
-	let capture = thread::spawn(move || {
-		let (mut stream, _) = listener.accept().unwrap();
-		stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-		let mut request = Vec::new();
-		let mut buffer = [0_u8; 4096];
-		loop {
-			let read = stream.read(&mut buffer).unwrap();
-			if read == 0 {
-				break;
-			}
-			request.extend_from_slice(&buffer[..read]);
-			if let Some(head_end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
-				let headers = String::from_utf8_lossy(&request[..head_end]);
-				let content_length = headers.lines()
-					.find_map(|line| line.strip_prefix("Content-Length: ")
-						.or_else(|| line.strip_prefix("content-length: ")))
-					.and_then(|value| value.trim().parse::<usize>().ok())
-					.unwrap_or(0);
-				if request.len() >= head_end + 4 + content_length {
-					break;
-				}
-			}
-		}
-		stream.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
-		String::from_utf8_lossy(&request).into_owned()
-	});
-
+	let (url, capture) = capture_post()?;
 	let transport = transport(r#"
 		user_agent = "TestAgent/1"
 		template = '{"content":"{from}: {subject}"}'
 	"#)?;
-	let url = format!("http://{address}/hook");
 	smol::block_on(transport.deliver(&url, &message())).stack()?;
 	let request = capture.join().unwrap();
 	let lower = request.to_ascii_lowercase();

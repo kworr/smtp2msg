@@ -62,7 +62,7 @@ Tables:
 - `[<label>.access]`: endpoints owned by that backend; keys must not contain `@`.
 - `[telegram]`: `api_key` required; `api_gateway` optional, defaults to `https://api.telegram.org`.
 - `[discord]`: `username` optional (default `smtp2msg`), `user_agent` optional (default `DiscordBot (https://fs.b1t.name/smtp2msg, <version>)`).
-- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config); `user_agent` optional, defaults to `smtp2msg/<version>`.
+- `[webhook]`: exactly one of `template` (inline JSON string) or `template_file` (JSON path relative to config); optional `debug_template` or `debug_template_file` with the same rules for diagnostics (fallback: delivery template); `user_agent` optional, defaults to `smtp2msg/<version>`.
 
 Lookup for `user@domain`:
 

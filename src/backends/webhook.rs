@@ -28,6 +28,7 @@ use crate::backend::{
 pub struct WebhookTransport {
 	user_agent: String,
 	template: JsonValue,
+	debug_template: Option<JsonValue>,
 }
 
 impl WebhookTransport {
@@ -40,32 +41,13 @@ impl WebhookTransport {
 			.context("Missing variable with original file name.\n")?;
 		let table = settings.get_table(label)
 			.with_context(|| format!("[{source_file}] backend {label:?} has no [{label}] block."))?;
-		let has_template = table.contains_key("template");
-		let has_file = table.contains_key("template_file");
-		let template_text = match (has_template, has_file) {
-			(true, true) => bail!("[{source_file}] backend {label:?} sets both \"template\" and \"template_file\"."),
-			(false, false) => bail!("[{source_file}] backend {label:?} needs either \"template\" or \"template_file\"."),
-			(true, false) => settings.get_string(&format!("{label}.template"))
-				.with_context(|| format!("[{source_file}] backend {label:?} \"template\" must be a JSON string."))?,
-			(false, true) => {
-				let template_file = settings.get_string(&format!("{label}.template_file"))
-					.with_context(|| format!("[{source_file}] backend {label:?} \"template_file\" must be a path."))?;
-				let path = Path::new(&template_file);
-				let path = if path.is_absolute() {
-					path.to_path_buf()
-				} else {
-					let base = Path::new(&source_file).parent().unwrap_or(Path::new("."));
-					base.join(path)
-				};
-				std::fs::read_to_string(&path)
-					.with_context(|| format!("[{source_file}] cannot read template file {path:?}."))?
-			},
-		};
-		let template: JsonValue = serde_json::from_str(&template_text)
-			.with_context(|| format!("[{source_file}] backend {label:?} template is not valid JSON."))?;
+		let template = load_template(settings, &table, label, &source_file, "template", "template_file", true)?
+			.context(format!("[{source_file}] backend {label:?} needs either \"template\" or \"template_file\"."))?;
+		let debug_template = load_template(settings, &table, label, &source_file,
+			"debug_template", "debug_template_file", false)?;
 		let user_agent = settings.get_string(&format!("{label}.user_agent"))
 			.unwrap_or_else(|_| format!("smtp2msg/{}", env!("CARGO_PKG_VERSION")));
-		Ok(Arc::new(WebhookTransport { user_agent, template }))
+		Ok(Arc::new(WebhookTransport { user_agent, template, debug_template }))
 	}
 
 	/// Renders the configured template for a mail message.
@@ -78,22 +60,22 @@ impl WebhookTransport {
 			("date", message.date.clone().unwrap_or_default()),
 			("date_iso", message.date.clone().unwrap_or_default()),
 		]);
-		match render_value(&self.template, &values)? {
-			Some(value) => Ok(value),
-			None => Ok(match &self.template {
-				JsonValue::Object(_) => JsonValue::Object(Map::new()),
-				JsonValue::Array(_) => JsonValue::Array(Vec::new()),
-				JsonValue::String(_) => JsonValue::String(String::new()),
-				other => other.clone(),
-			}),
-		}
+		render_template(&self.template, &values)
 	}
 
-	fn debug_payload (msg: &str) -> JsonValue {
-		serde_json::json!({
-			"content": msg,
-			"allowed_mentions": {"parse": []},
-		})
+	/// Renders a diagnostic message through `debug_template`, or the delivery
+	/// template when no separate diagnostic template is configured.
+	fn render_debug (&self, msg: &str) -> Result<JsonValue> {
+		let template = self.debug_template.as_ref().unwrap_or(&self.template);
+		let values = HashMap::from([
+			("from", "smtp2msg".to_owned()),
+			("subject", "smtp2msg diagnostic".to_owned()),
+			("thread", String::new()),
+			("body", msg.to_owned()),
+			("date", String::new()),
+			("date_iso", String::new()),
+		]);
+		render_template(template, &values)
 	}
 
 	async fn post_json (&self, url: &str, payload: JsonValue) -> Result<()> {
@@ -116,7 +98,7 @@ impl WebhookTransport {
 #[async_trait]
 impl Backend for WebhookTransport {
 	async fn debug (&self, to: &str, msg: &str) -> Result<()> {
-		self.post_json(to, Self::debug_payload(msg)).await
+		self.post_json(to, self.render_debug(msg)?).await
 	}
 
 	async fn deliver (&self, to: &str, message: &MailMessage) -> Result<()> {
@@ -132,6 +114,61 @@ impl Backend for WebhookTransport {
 			bail!("Webhook endpoint {key:?} must be an HTTP(S) URL: {url:?}.");
 		}
 		Ok(url)
+	}
+}
+
+/// Loads a JSON template from `field` or `file_field` in the backend block.
+/// Returns `None` when both are absent and `required` is false.
+fn load_template (
+	settings: &config::Config,
+	table: &HashMap<String, config::Value>,
+	label: &str,
+	source_file: &str,
+	field: &str,
+	file_field: &str,
+	required: bool,
+) -> Result<Option<JsonValue>> {
+	let has_template = table.contains_key(field);
+	let has_file = table.contains_key(file_field);
+	let template_text = match (has_template, has_file) {
+		(true, true) => bail!("[{source_file}] backend {label:?} sets both {field:?} and {file_field:?}."),
+		(false, false) => {
+			if !required {
+				return Ok(None);
+			}
+			bail!("[{source_file}] backend {label:?} needs either {field:?} or {file_field:?}.")
+		},
+		(true, false) => settings.get_string(&format!("{label}.{field}"))
+			.with_context(|| format!("[{source_file}] backend {label:?} {field:?} must be a JSON string."))?,
+		(false, true) => {
+			let template_file = settings.get_string(&format!("{label}.{file_field}"))
+				.with_context(|| format!("[{source_file}] backend {label:?} {file_field:?} must be a path."))?;
+			let path = Path::new(&template_file);
+			let path = if path.is_absolute() {
+				path.to_path_buf()
+			} else {
+				let base = Path::new(source_file).parent().unwrap_or(Path::new("."));
+				base.join(path)
+			};
+			std::fs::read_to_string(&path)
+				.with_context(|| format!("[{source_file}] cannot read template file {path:?}."))?
+		},
+	};
+	let template: JsonValue = serde_json::from_str(&template_text)
+		.with_context(|| format!("[{source_file}] backend {label:?} {field:?} is not valid JSON."))?;
+	Ok(Some(template))
+}
+
+/// Renders `template` with the substituted placeholder values.
+fn render_template (template: &JsonValue, values: &HashMap<&str, String>) -> Result<JsonValue> {
+	match render_value(template, values)? {
+		Some(value) => Ok(value),
+		None => Ok(match template {
+			JsonValue::Object(_) => JsonValue::Object(Map::new()),
+			JsonValue::Array(_) => JsonValue::Array(Vec::new()),
+			JsonValue::String(_) => JsonValue::String(String::new()),
+			other => other.clone(),
+		}),
 	}
 }
 
